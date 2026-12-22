@@ -1,0 +1,23 @@
+From d9addcc42f6c5970fc0b0dc443e733737bafe9ab Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 04:15:23 +0800
+Subject: [PATCH 10/21] snow-android config: keep USB devices across suspend
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chromeos/config/snow-android.fragment | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/chromeos/config/snow-android.fragment b/chromeos/config/snow-android.fragment
+index 73e5192f..4f3de7ef 100644
+--- a/chromeos/config/snow-android.fragment
++++ b/chromeos/config/snow-android.fragment
+@@ -94,3 +94,5 @@ CONFIG_NF_DEFRAG_IPV6=y
+ CONFIG_NF_NAT_IPV4=y
+ CONFIG_NF_NAT_IPV6=y
+ CONFIG_NF_NAT=y
++# keep the USB drive the system runs from across suspend
++CONFIG_USB_DEFAULT_PERSIST=y
+-- 
+2.34.1
+

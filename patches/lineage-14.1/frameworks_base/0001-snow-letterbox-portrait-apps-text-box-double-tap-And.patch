@@ -1,0 +1,79 @@
+From bff9990b84045137760c8a54d888a40e2317c7eb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 01:46:04 +0800
+Subject: [PATCH] snow: letterbox portrait apps, text box double tap, Android 8
+ RenderProcessGoneDetail stub
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: Iebc303d9fcd0496cb040bb563fd9db6a93e574d4
+---
+ .../android/webkit/RenderProcessGoneDetail.java    | 14 ++++++++++++++
+ core/java/android/widget/Editor.java               |  5 +++++
+ .../java/com/android/server/wm/DisplayContent.java | 12 ++++--------
+ 3 files changed, 23 insertions(+), 8 deletions(-)
+ create mode 100644 core/java/android/webkit/RenderProcessGoneDetail.java
+
+diff --git a/core/java/android/webkit/RenderProcessGoneDetail.java b/core/java/android/webkit/RenderProcessGoneDetail.java
+new file mode 100644
+index 00000000..de0d828b
+--- /dev/null
++++ b/core/java/android/webkit/RenderProcessGoneDetail.java
+@@ -0,0 +1,14 @@
++package android.webkit;
++
++/**
++ * snow: this class came with Android 8. Apps built for newer Android name it
++ * in their WebViewClient, and reflecting over such a class (some ad kits do)
++ * crashes the app when it is missing. Nothing here ever creates one.
++ *
++ * @hide
++ */
++public abstract class RenderProcessGoneDetail {
++    public abstract boolean didCrash();
++
++    public abstract int rendererPriorityAtExit();
++}
+diff --git a/core/java/android/widget/Editor.java b/core/java/android/widget/Editor.java
+index 15bba3a6..058f2760 100644
+--- a/core/java/android/widget/Editor.java
++++ b/core/java/android/widget/Editor.java
+@@ -1334,6 +1334,11 @@ public class Editor {
+         if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+             return false;
+         }
++        // snow: a touchpad tap arrives as a mouse event with a finger tool and no
++        // button held. Without this, taps could not move the text cursor.
++        if (event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
++            return false;
++        }
+         final boolean primaryButtonStateChanged =
+                 ((mLastButtonState ^ event.getButtonState()) & MotionEvent.BUTTON_PRIMARY) != 0;
+         final int action = event.getActionMasked();
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index 1015a206..2b4ca71f 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -230,16 +230,12 @@ class DisplayContent {
+ 
+     void getLogicalDisplayRect(Rect out) {
+         // Uses same calculation as in LogicalDisplay#configureDisplayInTransactionLocked.
+-        final int orientation = mDisplayInfo.rotation;
+-        boolean rotated = (orientation == Surface.ROTATION_90
+-                || orientation == Surface.ROTATION_270);
+-        final int physWidth = rotated ? mBaseDisplayHeight : mBaseDisplayWidth;
+-        final int physHeight = rotated ? mBaseDisplayWidth : mBaseDisplayHeight;
+         int width = mDisplayInfo.logicalWidth;
+-        int left = (physWidth - width) / 2;
+         int height = mDisplayInfo.logicalHeight;
+-        int top = (physHeight - height) / 2;
+-        out.set(left, top, left + width, top + height);
++        // snow: window bounds are in logical coordinates. SurfaceFlinger and the input
++        // viewport already place a narrower (portrait) picture in the middle of the panel;
++        // offsetting here as well cut off the window and made most of it ignore taps.
++        out.set(0, 0, width, height);
+     }
+ 
+     private void getLogicalDisplayRect(Rect out, int orientation) {
+-- 
+2.34.1
+

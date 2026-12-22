@@ -1,0 +1,43 @@
+From 5e7972c3b474255252dfff0bc0d8140e398f4822 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 01:22:59 +0800
+Subject: [PATCH 20/21] s5p-mfc: let G_FMT wait for the header to be parsed
+
+Android's codec asks for the picture size right after queueing the header
+and got EINVAL when it was quicker than the hardware.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/s5p-mfc/s5p_mfc_dec.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+index 0e6664d5..5c7f428f 100644
+--- a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+@@ -11,6 +11,7 @@
+  * (at your option) any later version.
+  */
+ 
++#include <linux/delay.h>
+ #include <linux/clk.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+@@ -829,6 +830,14 @@ static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
+ 
+ 	mfc_debug_enter();
+ 	pix_mp = &f->fmt.pix_mp;
++	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
++	    ctx->state == MFCINST_GOT_INST) {
++		/* the stream header is still being parsed */
++		int i;
++
++		for (i = 0; i < 100 && ctx->state == MFCINST_GOT_INST; i++)
++			msleep(5);
++	}
+ 	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
+ 	    ctx->state >= MFCINST_HEAD_PARSED &&
+ 	    ctx->state < MFCINST_ERROR) {
+-- 
+2.34.1
+

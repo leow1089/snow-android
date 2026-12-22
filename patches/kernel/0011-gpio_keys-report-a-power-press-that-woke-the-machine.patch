@@ -1,0 +1,95 @@
+From 9fe3c4830a67524c7e6ac6f7d5ec2f94852401bb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 14:27:00 +0800
+Subject: [PATCH 11/21] gpio_keys: report a power press that woke the machine;
+ daisy: keep the Mic Jack pin on
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/input/keyboard/gpio_keys.c | 17 +++++++++++++++++
+ sound/soc/samsung/daisy_max98095.c | 13 ++++---------
+ 2 files changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/input/keyboard/gpio_keys.c b/drivers/input/keyboard/gpio_keys.c
+index b29ca651..e93ff4a3 100644
+--- a/drivers/input/keyboard/gpio_keys.c
++++ b/drivers/input/keyboard/gpio_keys.c
+@@ -31,6 +31,7 @@
+ #include <linux/spinlock.h>
+ 
+ struct gpio_button_data {
++	bool suspended;
+ 	const struct gpio_keys_button *button;
+ 	struct input_dev *input;
+ 	struct timer_list timer;
+@@ -364,6 +365,16 @@ static irqreturn_t gpio_keys_gpio_isr(int irq, void *dev_id)
+ 
+ 	if (bdata->button->wakeup)
+ 		pm_stay_awake(bdata->input->dev.parent);
++
++	/*
++	 * A short press that woke the machine is over before the state can be
++	 * read, so report the press now. The release follows from the work.
++	 */
++	if (bdata->suspended && bdata->button->code == KEY_POWER &&
++	    bdata->button->type != EV_SW) {
++		input_report_key(bdata->input, KEY_POWER, 1);
++		input_sync(bdata->input);
++	}
+ 	if (bdata->timer_debounce)
+ 		mod_timer(&bdata->timer,
+ 			jiffies + msecs_to_jiffies(bdata->timer_debounce));
+@@ -809,6 +820,9 @@ static int gpio_keys_suspend(struct device *dev)
+ 	struct input_dev *input = ddata->input;
+ 	int i;
+ 
++	for (i = 0; i < ddata->pdata->nbuttons; i++)
++		ddata->data[i].suspended = true;
++
+ 	if (device_may_wakeup(dev)) {
+ 		for (i = 0; i < ddata->pdata->nbuttons; i++) {
+ 			struct gpio_button_data *bdata = &ddata->data[i];
+@@ -848,6 +862,9 @@ static int gpio_keys_resume(struct device *dev)
+ 	if (error)
+ 		return error;
+ 
++	for (i = 0; i < ddata->pdata->nbuttons; i++)
++		ddata->data[i].suspended = false;
++
+ 	gpio_keys_report_state(ddata);
+ 	return 0;
+ }
+diff --git a/sound/soc/samsung/daisy_max98095.c b/sound/soc/samsung/daisy_max98095.c
+index 11f659bc..d96176d8 100644
+--- a/sound/soc/samsung/daisy_max98095.c
++++ b/sound/soc/samsung/daisy_max98095.c
+@@ -336,12 +336,6 @@ static struct snd_soc_jack_gpio daisy_hp_jack_gpio = {
+ };
+ 
+ static struct snd_soc_jack daisy_mic_jack;
+-static struct snd_soc_jack_pin daisy_mic_jack_pins[] = {
+-	{
+-		.pin = "Mic Jack",
+-		.mask = SND_JACK_MICROPHONE,
+-	},
+-};
+ 
+ static struct snd_soc_jack_gpio daisy_mic_jack_gpio = {
+ 	.name = "mic detect",
+@@ -454,9 +448,10 @@ static int daisy_init(struct snd_soc_pcm_runtime *rtd)
+ 	if (gpio_is_valid(daisy_mic_jack_gpio.gpio)) {
+ 		snd_soc_jack_new(codec, "Mic Jack", SND_JACK_MICROPHONE,
+ 				 &daisy_mic_jack);
+-		snd_soc_jack_add_pins(&daisy_mic_jack,
+-				      ARRAY_SIZE(daisy_mic_jack_pins),
+-				      daisy_mic_jack_pins);
++		/*
++		 * The pin is not tied to the detect line: the user can choose
++		 * the jack microphone even when it is not detected.
++		 */
+ 		snd_soc_jack_add_gpios(&daisy_mic_jack, 1,
+ 				       &daisy_mic_jack_gpio);
+ 	}
+-- 
+2.34.1
+

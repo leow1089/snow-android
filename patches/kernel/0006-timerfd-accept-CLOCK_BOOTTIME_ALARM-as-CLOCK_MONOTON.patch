@@ -1,0 +1,34 @@
+From 591d603c12419ac6f356dec420bf0ba760d45cc6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 01:05:26 +0800
+Subject: [PATCH 06/21] timerfd: accept CLOCK_BOOTTIME_ALARM as CLOCK_MONOTONIC
+
+healthd could not create its refresh timer, so the battery level never
+updated after boot.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ fs/timerfd.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/fs/timerfd.c b/fs/timerfd.c
+index 3faa81a8..027abf97 100644
+--- a/fs/timerfd.c
++++ b/fs/timerfd.c
+@@ -266,6 +266,13 @@ SYSCALL_DEFINE2(timerfd_create, int, clockid, int, flags)
+ 	BUILD_BUG_ON(TFD_CLOEXEC != O_CLOEXEC);
+ 	BUILD_BUG_ON(TFD_NONBLOCK != O_NONBLOCK);
+ 
++	/*
++	 * Android's healthd needs CLOCK_BOOTTIME_ALARM, which this kernel's
++	 * timerfd lacks. It cannot wake the system from suspend here.
++	 */
++	if (clockid == CLOCK_BOOTTIME_ALARM)
++		clockid = CLOCK_MONOTONIC;
++
+ 	if ((flags & ~TFD_CREATE_FLAGS) ||
+ 	    (clockid != CLOCK_MONOTONIC &&
+ 	     clockid != CLOCK_REALTIME))
+-- 
+2.34.1
+

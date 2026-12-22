@@ -1,0 +1,10 @@
+# scripts only; images are built
+*
+!.gitignore
+!*.sh
+!*.md
+!*.patch
+!snow.its
+!cmdline
+!overlay/
+!overlay/*

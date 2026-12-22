@@ -1,0 +1,40 @@
+From e5d93f1062e4635288eaa4608c448dbfff6ab1ec Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 18:23:50 +0800
+Subject: [PATCH 14/21] block: report partition number and name in uevents
+
+Android finds its partitions by name, whatever letter the drive gets.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ block/partition-generic.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/block/partition-generic.c b/block/partition-generic.c
+index 1cb4deca..df9eeb33 100644
+--- a/block/partition-generic.c
++++ b/block/partition-generic.c
+@@ -216,8 +216,20 @@ static void part_release(struct device *dev)
+ 	kfree(p);
+ }
+ 
++/* Android's ueventd makes its by-name and by-num links from these. */
++static int part_uevent(struct device *dev, struct kobj_uevent_env *env)
++{
++	struct hd_struct *part = dev_to_part(dev);
++
++	add_uevent_var(env, "PARTN=%u", part->partno);
++	if (part->info && part->info->volname[0])
++		add_uevent_var(env, "PARTNAME=%s", part->info->volname);
++	return 0;
++}
++
+ struct device_type part_type = {
+ 	.name		= "partition",
++	.uevent		= part_uevent,
+ 	.groups		= part_attr_groups,
+ 	.release	= part_release,
+ };
+-- 
+2.34.1
+

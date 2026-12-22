@@ -1,0 +1,77 @@
+From 2166882de761cb10bfd1589d0cbd21165e343d87 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 00:53:49 +0800
+Subject: [PATCH 18/21] videobuf2: set plane sizes before buf_init for userptr
+ and dmabuf
+
+s5p-mfc checks vb2_plane_size() in buf_init, which read zero, so every
+DMABUF input buffer was rejected as too small.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/media/v4l2-core/videobuf2-core.c | 28 ++++++++++++------------
+ 1 file changed, 14 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/media/v4l2-core/videobuf2-core.c b/drivers/media/v4l2-core/videobuf2-core.c
+index a0ad6044..632954f7 100644
+--- a/drivers/media/v4l2-core/videobuf2-core.c
++++ b/drivers/media/v4l2-core/videobuf2-core.c
+@@ -967,6 +967,13 @@ static int __qbuf_userptr(struct vb2_buffer *vb, const struct v4l2_buffer *b)
+ 		vb->planes[plane].mem_priv = mem_priv;
+ 	}
+ 
++	/*
++	 * Copy the information provided by userspace first: buf_init() reads the
++	 * plane sizes from it (s5p-mfc rejected every input buffer otherwise).
++	 */
++	for (plane = 0; plane < vb->num_planes; ++plane)
++		vb->v4l2_planes[plane] = planes[plane];
++
+ 	/*
+ 	 * Call driver-specific initialization on the newly acquired buffer,
+ 	 * if provided.
+@@ -977,13 +984,6 @@ static int __qbuf_userptr(struct vb2_buffer *vb, const struct v4l2_buffer *b)
+ 		goto err;
+ 	}
+ 
+-	/*
+-	 * Now that everything is in order, copy relevant information
+-	 * provided by userspace.
+-	 */
+-	for (plane = 0; plane < vb->num_planes; ++plane)
+-		vb->v4l2_planes[plane] = planes[plane];
+-
+ 	return 0;
+ err:
+ 	/* In case of errors, release planes that were already acquired */
+@@ -1083,6 +1083,13 @@ static int __qbuf_dmabuf(struct vb2_buffer *vb, const struct v4l2_buffer *b)
+ 		vb->planes[plane].dbuf_mapped = 1;
+ 	}
+ 
++	/*
++	 * Copy the information provided by userspace first: buf_init() reads the
++	 * plane sizes from it (s5p-mfc rejected every input buffer otherwise).
++	 */
++	for (plane = 0; plane < vb->num_planes; ++plane)
++		vb->v4l2_planes[plane] = planes[plane];
++
+ 	/*
+ 	 * Call driver-specific initialization on the newly acquired buffer,
+ 	 * if provided.
+@@ -1093,13 +1100,6 @@ static int __qbuf_dmabuf(struct vb2_buffer *vb, const struct v4l2_buffer *b)
+ 		goto err;
+ 	}
+ 
+-	/*
+-	 * Now that everything is in order, copy relevant information
+-	 * provided by userspace.
+-	 */
+-	for (plane = 0; plane < vb->num_planes; ++plane)
+-		vb->v4l2_planes[plane] = planes[plane];
+-
+ 	return 0;
+ err:
+ 	/* In case of errors, release planes that were already acquired */
+-- 
+2.34.1
+

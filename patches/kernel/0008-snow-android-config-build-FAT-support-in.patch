@@ -1,0 +1,25 @@
+From 662984db02bbba8509b27e4175d99bcbc2118142 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 01:24:07 +0800
+Subject: [PATCH 08/21] snow-android config: build FAT support in
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chromeos/config/snow-android.fragment | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/chromeos/config/snow-android.fragment b/chromeos/config/snow-android.fragment
+index 36ee12d3..8d03b668 100644
+--- a/chromeos/config/snow-android.fragment
++++ b/chromeos/config/snow-android.fragment
+@@ -45,3 +45,7 @@ CONFIG_MWIFIEX=y
+ CONFIG_MWIFIEX_SDIO=y
+ CONFIG_EXTRA_FIRMWARE="mrvl/sd8797_uapsta.bin"
+ CONFIG_EXTRA_FIRMWARE_DIR="/home/user/android-snow/firmware"
++# SD cards and USB drives
++CONFIG_VFAT_FS=y
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ISO8859_1=y
+-- 
+2.34.1
+

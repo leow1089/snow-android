@@ -1,0 +1,88 @@
+diff --git a/kernel/sys.c b/kernel/sys.c
+index 5c2380e9..4f9a62bc 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -9,6 +9,8 @@
+ #include <linux/utsname.h>
+ #include <linux/mman.h>
+ #include <linux/reboot.h>
++#include <linux/kmsg_dump.h>
++#include <linux/console.h>
+ #include <linux/prctl.h>
+ #include <linux/highuid.h>
+ #include <linux/fs.h>
+@@ -431,6 +433,40 @@ static DEFINE_MUTEX(reboot_mutex);
+  *
+  * reboot doesn't sync: do that yourself before calling this.
+  */
++/* snow debug: on a restart request, show why on screen and hold */
++static void snow_hold(const char *why)
++{
++	static struct kmsg_dumper d;
++	static char line[200];
++	size_t len;
++	int pass, total = 0, seen;
++
++	console_loglevel = 1;	/* from here on, only KERN_EMERG reaches the screen */
++	d.active = true;
++	/* count first, so the lines printed here are not read again */
++	for (pass = 0; pass < 2; pass++) {
++		seen = 0;
++		kmsg_dump_rewind(&d);
++		while ((!pass || seen < total) &&
++		       kmsg_dump_get_line(&d, false, line, sizeof(line) - 1, &len)) {
++			line[len] = 0;
++			if (pass && seen >= total - 40)
++				printk(KERN_EMERG "%s", line);
++			seen++;
++		}
++		if (!pass)
++			total = seen;
++	}
++	for (;;) {
++		printk(KERN_EMERG "SNOW: restart asked by %s (pid %d) '%s'. Held; take a photo.\n",
++		       current->comm, current->pid, why);
++		/* interruptible, so the hung task check leaves it alone */
++		set_current_state(TASK_INTERRUPTIBLE);
++		schedule_timeout(600 * HZ);
++		flush_signals(current);
++	}
++}
++
+ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 		void __user *, arg)
+ {
+@@ -464,6 +500,15 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
+ 	if ((cmd == LINUX_REBOOT_CMD_POWER_OFF) && !pm_power_off)
+ 		cmd = LINUX_REBOOT_CMD_HALT;
+ 
++	if (cmd == LINUX_REBOOT_CMD_RESTART || cmd == LINUX_REBOOT_CMD_RESTART2) {
++		char why[64] = "";
++
++		if (cmd == LINUX_REBOOT_CMD_RESTART2 &&
++		    strncpy_from_user(why, arg, sizeof(why) - 1) < 0)
++			why[0] = 0;
++		snow_hold(why);
++	}
++
+ 	mutex_lock(&reboot_mutex);
+ 	switch (cmd) {
+ 	case LINUX_REBOOT_CMD_RESTART:
+diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
+index fc197619..a2c421c8 100644
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -405,6 +405,13 @@ static int sb_finish_set_opts(struct super_block *sb)
+ 	if (strncmp(sb->s_type->name, "sysfs", sizeof("sysfs")) == 0)
+ 		sbsec->flags |= SE_SBLABELSUPP;
+ 
++	/*
++	 * Special handling for rootfs. Is genfs but supports
++	 * setting SELinux context on in-core inodes.
++	 */
++	if (strncmp(sb->s_type->name, "rootfs", sizeof("rootfs")) == 0)
++		sbsec->flags |= SE_SBLABELSUPP;
++
+ 	/* Initialize the root inode. */
+ 	rc = inode_doinit_with_dentry(root_inode, root);
+ 

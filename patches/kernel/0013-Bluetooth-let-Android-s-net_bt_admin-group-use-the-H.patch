@@ -1,0 +1,52 @@
+From a79e36e1dd6527933a20ea362fa48d855025814f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 18:00:07 +0800
+Subject: [PATCH 13/21] Bluetooth: let Android's net_bt_admin group use the HCI
+ user channel
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ net/bluetooth/hci_sock.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/net/bluetooth/hci_sock.c b/net/bluetooth/hci_sock.c
+index b517eabb..e852b559 100644
+--- a/net/bluetooth/hci_sock.c
++++ b/net/bluetooth/hci_sock.c
+@@ -708,6 +708,15 @@ static int hci_sock_bound_ioctl(struct sock *sk, unsigned int cmd,
+ 	return -ENOIOCTLCMD;
+ }
+ 
++/* Android's Bluetooth service has no capabilities. Members of its
++ * net_bt_admin group may take an adapter down and open its user channel.
++ */
++static bool hci_android_bt_admin(void)
++{
++	return capable(CAP_NET_ADMIN) ||
++	       in_egroup_p(make_kgid(&init_user_ns, 3001));
++}
++
+ static int hci_sock_ioctl(struct socket *sock, unsigned int cmd,
+ 			  unsigned long arg)
+ {
+@@ -742,7 +751,7 @@ static int hci_sock_ioctl(struct socket *sock, unsigned int cmd,
+ 		return hci_dev_open(arg);
+ 
+ 	case HCIDEVDOWN:
+-		if (!capable(CAP_NET_ADMIN))
++		if (!hci_android_bt_admin())
+ 			return -EPERM;
+ 		return hci_dev_close(arg);
+ 
+@@ -839,7 +848,7 @@ static int hci_sock_bind(struct socket *sock, struct sockaddr *addr,
+ 			goto done;
+ 		}
+ 
+-		if (!capable(CAP_NET_ADMIN)) {
++		if (!hci_android_bt_admin()) {
+ 			err = -EPERM;
+ 			goto done;
+ 		}
+-- 
+2.34.1
+

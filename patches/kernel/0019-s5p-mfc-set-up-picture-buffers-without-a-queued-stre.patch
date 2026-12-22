@@ -1,0 +1,33 @@
+From 507393d5dc07279fc57347c6049e62e5bcb26bb2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 01:14:11 +0800
+Subject: [PATCH 19/21] s5p-mfc: set up picture buffers without a queued stream
+ buffer
+
+The Android OMX codec streams off OUTPUT after header parsing, so the
+context never became ready and QUERYBUF on CAPTURE failed.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/s5p-mfc/s5p_mfc_dec.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+index 0d6641a5..0e6664d5 100644
+--- a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+@@ -424,8 +424,9 @@ static bool s5p_mfc_ctx_ready(struct s5p_mfc_ctx *ctx)
+ 		break;
+ 	/* Context is to set buffers */
+ 	case MFCINST_HEAD_PARSED:
+-		if (ctx->src_queue_cnt >= 1 &&
+-		    ctx->capture_state == QUEUE_BUFS_MMAPED)
++		/* Samsung's Android codec stops the stream queue before it
++		 * asks for the picture buffers, so do not wait for one here */
++		if (ctx->capture_state == QUEUE_BUFS_MMAPED)
+ 			return true;
+ 		break;
+ 	/* Context is to decode a frame */
+-- 
+2.34.1
+

@@ -1,0 +1,11 @@
+# src              mount    type  mnt_flags            fs_mgr_flags
+# By partition name on the USB 2 port's controller: another drive can take "sda".
+/dev/block/platform/12110000.usb/by-name/SYSTEM  /system  ext4  ro,barrier=1         wait
+/dev/block/platform/12110000.usb/by-name/DATA    /data    ext4  noatime,nosuid,nodev wait,check
+
+# Compressed swap in RAM: 2 GB is not enough for today's apps.
+/dev/block/zram0                            none  swap  defaults  zramsize=1073741824
+
+# SD card slot, and drives on the blue USB 3 port (never the boot port)
+/devices/12220000.dwmmc2*                   auto  auto  defaults  voldmanaged=sdcard1:auto
+/devices/*/xhci-hcd*                       auto  auto  defaults  voldmanaged=usb:auto

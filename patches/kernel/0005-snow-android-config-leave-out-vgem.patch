@@ -1,0 +1,26 @@
+From 90208013ba0b780511cccb74db79dfd49b17692c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 00:18:43 +0800
+Subject: [PATCH 05/21] snow-android config: leave out vgem
+
+It takes /dev/dri/card0 and renderD128, so gralloc opened it instead of
+the Exynos display driver and every buffer allocation failed.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chromeos/config/snow-android.fragment | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/chromeos/config/snow-android.fragment b/chromeos/config/snow-android.fragment
+index 7a3ca894..36efb0cc 100644
+--- a/chromeos/config/snow-android.fragment
++++ b/chromeos/config/snow-android.fragment
+@@ -37,3 +37,5 @@ CONFIG_MALI_MIDGARD_DEBUG_SYS=y
+ CONFIG_MALI_PLATFORM_FAKE=y
+ CONFIG_MALI_PLATFORM_THIRDPARTY=y
+ CONFIG_MALI_PLATFORM_THIRDPARTY_NAME="chromebook"
++# vgem registers before the display driver and takes card0/renderD128
++# CONFIG_DRM_VGEM is not set
+-- 
+2.34.1
+

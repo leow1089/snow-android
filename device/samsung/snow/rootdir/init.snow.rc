@@ -1,0 +1,67 @@
+on fs
+    mount_all /fstab.snow
+    # In RAM: a damaged cache partition must not stop the boot.
+    mount tmpfs tmpfs /cache nosuid nodev mode=0770
+
+# the boot picture, as early as /dev/graphics/fb0 exists
+on init
+    exec u:r:shell:s0 root root -- /sbin/kdgraphics
+
+on boot
+    swapon_all /fstab.snow
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/swappiness 100
+    chmod 0666 /dev/mali0
+    mount debugfs debugfs /sys/kernel/debug mode=0755
+    exec u:r:shell:s0 root root -- /system/bin/sh -c "chown system system /sys/class/backlight/*/brightness"
+
+# Settings > Display > Sleep when locked. On unless switched off: the kernel
+# suspends by itself, and switching off holds a wake lock.
+on property:persist.sys.snow.deepsleep=1
+    write /sys/power/wake_unlock snow_no_suspend
+
+on property:persist.sys.snow.deepsleep=0
+    write /sys/power/wake_lock snow_no_suspend
+
+# Debug logger, off unless asked for: setprop persist.sys.snow.log 1, then
+# logs are kept in /data/snowlog from then on and across restarts.
+service snowlog /system/bin/sh /snowlog.sh
+    user root
+    group root log
+    seclabel u:r:shell:s0
+    disabled
+
+on property:persist.sys.snow.log=1
+    start snowlog
+
+on property:persist.sys.snow.log=0
+    stop snowlog
+
+# Camera2 switched itself off on a first boot that had no camera yet, and never
+# looks again.
+service snow_camera /system/bin/sh -c "pm enable com.android.camera2/com.android.camera.CameraLauncher"
+    user root
+    group root
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+
+service wpa_supplicant /system/bin/wpa_supplicant \
+    -iwlan0 -Dnl80211 -c/data/misc/wifi/wpa_supplicant.conf \
+    -I/system/etc/wifi/wpa_supplicant_overlay.conf \
+    -e/data/misc/wifi/entropy.bin -g@android:wpa_wlan0
+    class main
+    socket wpa_wlan0 dgram 660 wifi wifi
+    disabled
+    oneshot
+
+# forget the picture shrinking an earlier build may have left behind
+on property:sys.boot_completed=1
+    start snow_camera
+    exec u:r:shell:s0 root root -- /system/bin/sh -c "wm overscan reset"
+
+# A hang that nothing else can get out of restarts the machine, which keeps the
+# kernel's last messages in RAM for snowlog to save.
+service watchdogd /sbin/watchdogd 10 20
+    class core
+    seclabel u:r:watchdogd:s0

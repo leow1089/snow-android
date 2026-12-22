@@ -1,0 +1,26 @@
+From 0fcb700500b88934abbbca0cee2083429b9ef792 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 23:00:07 +0800
+Subject: [PATCH 17/21] s5p-mfc: allow capture buffers to be requested again
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/s5p-mfc/s5p_mfc_dec.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+index 56fc08ed..0d6641a5 100644
+--- a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+@@ -1028,6 +1028,8 @@ static int reqbufs_capture(struct s5p_mfc_dev *dev, struct s5p_mfc_ctx *ctx,
+ 
+ 		s5p_mfc_hw_call(dev->mfc_ops, release_codec_buffers, ctx);
+ 		ctx->dst_bufs_cnt = 0;
++		/* a new picture size asks for buffers again */
++		ctx->capture_state = QUEUE_FREE;
+ 		return 0;
+ 	}
+ 
+-- 
+2.34.1
+

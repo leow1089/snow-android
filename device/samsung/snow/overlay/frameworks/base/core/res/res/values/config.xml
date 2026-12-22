@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- no modem -->
+    <bool name="config_voice_capable">false</bool>
+    <bool name="config_sms_capable">false</bool>
+    <!-- the kernel reports the headphone jack as an input device -->
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+    <bool name="config_lidControlsSleep">true</bool>
+    <!-- a laptop screen: letterbox portrait apps instead of turning the picture -->
+    <bool name="config_forceDefaultOrientation">true</bool>
+</resources>

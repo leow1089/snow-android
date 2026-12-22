@@ -1,0 +1,205 @@
+From 9c7f62cf5f25cad586afc02821c5e3e6e5ddeb02 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 01:46:05 +0800
+Subject: [PATCH] snow: trackpad palm rejection and trackpad-as-touch
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: I1361b72bf1b3d4ddd02da1ea3a2e81b7cc1cd0fc
+---
+ services/inputflinger/InputReader.cpp | 116 +++++++++++++++++++++++++-
+ services/inputflinger/InputReader.h   |   9 +-
+ 2 files changed, 123 insertions(+), 2 deletions(-)
+
+diff --git a/services/inputflinger/InputReader.cpp b/services/inputflinger/InputReader.cpp
+index 7f8457e..3a27019 100644
+--- a/services/inputflinger/InputReader.cpp
++++ b/services/inputflinger/InputReader.cpp
+@@ -44,6 +44,8 @@
+ 
+ #include "InputReader.h"
+ 
++#include <cutils/properties.h>
++
+ #include <cutils/log.h>
+ #include <input/Keyboard.h>
+ #include <input/VirtualKeyMap.h>
+@@ -2256,6 +2258,17 @@ bool KeyboardInputMapper::isKeyboardOrGamepadKey(int32_t scanCode) {
+         || (scanCode >= BTN_JOYSTICK && scanCode < BTN_DIGI);
+ }
+ 
++// snow: when a typing key last went down, for the trackpad's palm rejection.
++static nsecs_t sSnowLastTypingTime = -1;
++
++static bool snowIsTypingKey(int32_t keyCode) {
++    return (keyCode >= AKEYCODE_0 && keyCode <= AKEYCODE_9)
++            || (keyCode >= AKEYCODE_A && keyCode <= AKEYCODE_PERIOD)
++            || keyCode == AKEYCODE_TAB || keyCode == AKEYCODE_SPACE
++            || keyCode == AKEYCODE_ENTER || keyCode == AKEYCODE_DEL
++            || (keyCode >= AKEYCODE_GRAVE && keyCode <= AKEYCODE_SLASH);
++}
++
+ void KeyboardInputMapper::processKey(nsecs_t when, bool down, int32_t scanCode,
+         int32_t usageCode) {
+     int32_t keyCode;
+@@ -2298,6 +2311,9 @@ void KeyboardInputMapper::processKey(nsecs_t when, bool down, int32_t scanCode,
+         }
+ 
+         mDownTime = when;
++        if (snowIsTypingKey(keyCode)) {
++            sSnowLastTypingTime = when;
++        }
+     } else {
+         // Remove key down.
+         ssize_t keyDownIndex = findKeyDown(scanCode);
+@@ -4173,7 +4189,78 @@ void TouchInputMapper::processRawTouches(bool timeout) {
+     }
+ }
+ 
++// snow: drop trackpad contacts that are probably not meant. A contact is
++// rejected until it lifts if a key was typed shortly before it or while it was
++// down, if it started at the left or right edge, or if it presses like a palm.
++// A pressed button is deliberate and lets everything through.
++void TouchInputMapper::snowRejectContacts(nsecs_t when, uint32_t policyFlags) {
++    static const nsecs_t TYPING_QUIET = ms2ns(500);
++    static const float PALM_PRESSURE = 70;
++    static const int32_t EDGE_PERCENT = 7;
++
++    if (mDeviceMode != DEVICE_MODE_POINTER) {
++        return;
++    }
++    RawPointerData& data = mCurrentRawState.rawPointerData;
++    BitSet32 present(data.touchingIdBits.value | data.hoveringIdBits.value);
++    mSnowSeen.value &= present.value;
++    mSnowRejected.value &= present.value;
++    if (mCurrentRawState.buttonState || !property_get_bool("persist.sys.snow.palm", true)) {
++        mSnowSeen.value = present.value;
++        mSnowRejected.clear();
++        return;
++    }
++
++    int32_t minX = mRawPointerAxes.x.minValue;
++    int32_t maxX = mRawPointerAxes.x.maxValue;
++    int32_t edge = (maxX - minX) * EDGE_PERCENT / 100;
++    bool droppedAccepted = false;
++    for (BitSet32 idBits(present); !idBits.isEmpty(); ) {
++        uint32_t id = idBits.clearFirstMarkedBit();
++        const RawPointerData::Pointer& pointer = data.pointerForId(id);
++        bool isNew = !mSnowSeen.hasBit(id);
++        if (isNew) {
++            mSnowSeen.markBit(id);
++            mSnowStart[id] = when;
++        }
++        if (mSnowRejected.hasBit(id)) {
++            continue;
++        }
++        if ((sSnowLastTypingTime >= 0
++                        && sSnowLastTypingTime > mSnowStart[id] - TYPING_QUIET)
++                || (isNew && (pointer.x < minX + edge || pointer.x > maxX - edge))
++                || pointer.pressure >= PALM_PRESSURE) {
++            mSnowRejected.markBit(id);
++            droppedAccepted |= !isNew;
++        }
++    }
++
++    // Cancel, so that a contact disappearing is not taken for a tap.
++    if (droppedAccepted) {
++        abortPointerUsage(when, policyFlags);
++    }
++    if (mSnowRejected.isEmpty()) {
++        return;
++    }
++
++    RawPointerData kept;
++    kept.clear();
++    for (uint32_t i = 0; i < data.pointerCount; i++) {
++        uint32_t id = data.pointers[i].id;
++        if (mSnowRejected.hasBit(id)) {
++            continue;
++        }
++        uint32_t out = kept.pointerCount++;
++        kept.pointers[out] = data.pointers[i];
++        kept.idToIndex[id] = out;
++        kept.markIdBit(id, data.isHovering(id));
++    }
++    data.copyFrom(kept);
++}
++
+ void TouchInputMapper::cookAndDispatch(nsecs_t when) {
++    snowRejectContacts(when, 0 /*policyFlags*/);
++
+     // Always start with a clean state.
+     mCurrentCookedState.clear();
+ 
+@@ -6246,7 +6333,31 @@ void TouchInputMapper::dispatchMotion(nsecs_t when, uint32_t policyFlags, uint32
+         float xPrecision, float yPrecision, nsecs_t downTime) {
+     
+     if (rejectPalm(when)) return;
+-    
++
++    // snow: "trackpad as touch". Clicks, drags and pinches made with the
++    // trackpad become finger touches, for apps that ignore a mouse.
++    bool asTouch = false;
++    if (mDeviceMode == DEVICE_MODE_POINTER && source == AINPUT_SOURCE_MOUSE) {
++        if (action == AMOTION_EVENT_ACTION_DOWN
++                || (action == AMOTION_EVENT_ACTION_POINTER_DOWN && idBits.count() == 1)) {
++            mSnowAsTouch = property_get_bool("persist.sys.snow.tp_touch", false);
++        }
++        bool pointerOnly = action == AMOTION_EVENT_ACTION_HOVER_ENTER
++                || action == AMOTION_EVENT_ACTION_HOVER_MOVE
++                || action == AMOTION_EVENT_ACTION_HOVER_EXIT
++                || action == AMOTION_EVENT_ACTION_SCROLL;
++        asTouch = mSnowAsTouch && !pointerOnly;
++        if (asTouch) {
++            if (action == AMOTION_EVENT_ACTION_BUTTON_PRESS
++                    || action == AMOTION_EVENT_ACTION_BUTTON_RELEASE) {
++                return;
++            }
++            source = AINPUT_SOURCE_TOUCHSCREEN;
++            buttonState = 0;
++            actionButton = 0;
++        }
++    }
++
+     PointerCoords pointerCoords[MAX_POINTERS];
+     PointerProperties pointerProperties[MAX_POINTERS];
+     uint32_t pointerCount = 0;
+@@ -6255,6 +6366,9 @@ void TouchInputMapper::dispatchMotion(nsecs_t when, uint32_t policyFlags, uint32
+         uint32_t index = idToIndex[id];
+         pointerProperties[pointerCount].copyFrom(properties[index]);
+         pointerCoords[pointerCount].copyFrom(coords[index]);
++        if (asTouch) {
++            pointerProperties[pointerCount].toolType = AMOTION_EVENT_TOOL_TYPE_FINGER;
++        }
+ 
+         if (changedId >= 0 && id == uint32_t(changedId)) {
+             action |= pointerCount << AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+diff --git a/services/inputflinger/InputReader.h b/services/inputflinger/InputReader.h
+index 9c11f8d..b4196e7 100644
+--- a/services/inputflinger/InputReader.h
++++ b/services/inputflinger/InputReader.h
+@@ -255,7 +255,7 @@ struct InputReaderConfiguration {
+             pointerGestureQuietInterval(100 * 1000000LL), // 100 ms
+             pointerGestureDragMinSwitchSpeed(50), // 50 pixels per second
+             pointerGestureTapInterval(150 * 1000000LL), // 150 ms
+-            pointerGestureTapDragInterval(150 * 1000000LL), // 150 ms
++            pointerGestureTapDragInterval(300 * 1000000LL), // 300 ms (snow: clickless-feeling tap-and-drag)
+             pointerGestureTapSlop(10.0f), // 10 pixels
+             pointerGestureMultitouchSettleInterval(100 * 1000000LL), // 100 ms
+             pointerGestureMultitouchMinDistance(15), // 15 pixels
+@@ -1911,6 +1911,13 @@ private:
+     void unfadePointer(PointerControllerInterface::Transition transition);
+ 
+     bool rejectPalm(nsecs_t when);
++
++    // snow: trackpad palm rejection and "trackpad as touch"
++    BitSet32 mSnowSeen;
++    BitSet32 mSnowRejected;
++    nsecs_t mSnowStart[MAX_POINTER_ID + 1];
++    bool mSnowAsTouch = false;
++    void snowRejectContacts(nsecs_t when, uint32_t policyFlags);
+ };
+ 
+ 
+-- 
+2.34.1
+

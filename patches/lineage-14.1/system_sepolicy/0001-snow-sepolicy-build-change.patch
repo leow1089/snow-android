@@ -1,0 +1,42 @@
+From f2c12d914e490d05dc8c60690512260d86600351 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 01:46:05 +0800
+Subject: [PATCH] snow: sepolicy build change
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: Ib357fcb3a1cfa63109204ecc13b7ed1eea40a5ed
+---
+ Android.mk | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Android.mk b/Android.mk
+index 2a59d52..6f94943 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -99,6 +99,7 @@ $(sepolicy_policy.conf): $(call build_policy, $(sepolicy_build_files))
+ 		-D target_needs_platform_text_relocations=$(TARGET_NEEDS_PLATFORM_TEXT_RELOCATIONS) \
+ 		-D shipping_build=$(CYNGN_TARGET) \
+ 		-s $^ > $@
++	$(hide) if [ $(POLICYVERS) -lt 30 ]; then sed -i '/^ *\(never\)\?allowxperm /{:a;/;/!{N;ba};d}' $@; fi
+ 	$(hide) sed '/dontaudit/d' $@ > $@.dontaudit
+ 
+ $(LOCAL_BUILT_MODULE): $(sepolicy_policy.conf) $(HOST_OUT_EXECUTABLES)/checkpolicy $(HOST_OUT_EXECUTABLES)/sepolicy-analyze
+@@ -139,6 +140,7 @@ $(sepolicy_policy_recovery.conf): $(call build_policy, $(sepolicy_build_files))
+ 		-D target_recovery=true \
+ 		-D target_needs_platform_text_relocations=$(TARGET_NEEDS_PLATFORM_TEXT_RELOCATIONS) \
+ 		-s $^ > $@
++	$(hide) if [ $(POLICYVERS) -lt 30 ]; then sed -i '/^ *\(never\)\?allowxperm /{:a;/;/!{N;ba};d}' $@; fi
+ 
+ $(LOCAL_BUILT_MODULE): $(sepolicy_policy_recovery.conf) $(HOST_OUT_EXECUTABLES)/checkpolicy $(HOST_OUT_EXECUTABLES)/sepolicy-analyze
+ 	@mkdir -p $(dir $@)
+@@ -175,6 +177,7 @@ $(LOCAL_BUILT_MODULE): $(exp_sepolicy_build_files)
+ 	$(hide) m4 -D mls_num_sens=$(PRIVATE_MLS_SENS) -D mls_num_cats=$(PRIVATE_MLS_CATS) \
+ 		-D target_build_variant=user \
+ 		-s $^ > $@
++	$(hide) if [ $(POLICYVERS) -lt 30 ]; then sed -i '/^ *\(never\)\?allowxperm /{:a;/;/!{N;ba};d}' $@; fi
+ 	$(hide) sed '/dontaudit/d' $@ > $@.dontaudit
+ 
+ built_general_sepolicy.conf := $(LOCAL_BUILT_MODULE)
+-- 
+2.34.1
+

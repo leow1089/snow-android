@@ -1,0 +1,5 @@
+# not ours, or built from this tree
+*.apk
+gapps/lib/
+gapps/files/
+install/emmc.kpart

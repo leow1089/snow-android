@@ -1,0 +1,61 @@
+From c8bffaa178376fbb3ab0e1cea6baee6cb8247ea9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 21:40:52 +0800
+Subject: [PATCH 02/21] chromeos/config: add Android fragment for snow
+
+Not compiled or tested.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chromeos/config/snow-android.fragment | 39 +++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+ create mode 100644 chromeos/config/snow-android.fragment
+
+diff --git a/chromeos/config/snow-android.fragment b/chromeos/config/snow-android.fragment
+new file mode 100644
+index 00000000..7a3ca894
+--- /dev/null
++++ b/chromeos/config/snow-android.fragment
+@@ -0,0 +1,39 @@
++# Android 6/7 options for snow, merged on top of the chromeos-exynos5 config.
++# Untested: nothing has been compiled.
++CONFIG_ANDROID=y
++CONFIG_ANDROID_BINDER_IPC=y
++CONFIG_ANDROID_BINDER_IPC_32BIT=y
++CONFIG_ASHMEM=y
++CONFIG_ANDROID_LOGGER=y
++CONFIG_ANDROID_LOW_MEMORY_KILLER=y
++CONFIG_ANDROID_INTF_ALARM_DEV=y
++CONFIG_ANDROID_TIMED_OUTPUT=y
++CONFIG_SYNC=y
++CONFIG_SW_SYNC=y
++CONFIG_SW_SYNC_USER=y
++# SELinux (ChromeOS has auditing off and uses its own security module)
++CONFIG_AUDIT=y
++CONFIG_SECURITY_NETWORK=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_SECURITY_SELINUX_BOOTPARAM=y
++CONFIG_DEFAULT_SECURITY_SELINUX=y
++# CONFIG_DEFAULT_SECURITY_DAC is not set
++# CONFIG_SECURITY_CHROMIUMOS is not set
++# CONFIG_SECURITY_YAMA is not set
++# Process groups and memory accounting
++CONFIG_CGROUPS=y
++CONFIG_CGROUP_CPUACCT=y
++CONFIG_CGROUP_FREEZER=y
++CONFIG_RESOURCE_COUNTERS=y
++CONFIG_MEMCG=y
++# Storage and network
++CONFIG_FUSE_FS=y
++CONFIG_TUN=y
++# Mali r5p0, same settings as the R44 chromeos-exynos5 config
++CONFIG_MALI_MIDGARD=y
++CONFIG_MALI_EXPERT=y
++CONFIG_MALI_MIDGARD_DVFS=y
++CONFIG_MALI_MIDGARD_DEBUG_SYS=y
++CONFIG_MALI_PLATFORM_FAKE=y
++CONFIG_MALI_PLATFORM_THIRDPARTY=y
++CONFIG_MALI_PLATFORM_THIRDPARTY_NAME="chromebook"
+-- 
+2.34.1
+

@@ -1,0 +1,22 @@
+on init
+    symlink /dev/block/sda /dev/block/bootdevice
+
+on fs
+    mount_all /fstab.snow
+    # In RAM: a damaged cache partition must not stop the boot.
+    mount tmpfs tmpfs /cache nosuid nodev mode=0770
+
+on post-fs-data
+    start snowlog
+
+on boot
+    # Deep sleep does not resume while the system runs from USB.
+    write /sys/power/wake_lock snow_no_suspend
+    chmod 0666 /dev/mali0
+
+# Debugging without adb: copy logs to the USB drive.
+service snowlog /system/bin/sh /snowlog.sh
+    class core
+    user root
+    group root log
+    seclabel u:r:shell:s0

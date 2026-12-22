@@ -1,0 +1,44 @@
+From 14a5b6a50663f1afec847856a12a1573ea570ea9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 01:13:32 +0800
+Subject: [PATCH 07/21] snow-android: build Wi-Fi in and call its interface
+ wlan0
+
+Android expects wlan0, and built-in firmware avoids loading modules.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chromeos/config/snow-android.fragment | 6 ++++++
+ drivers/net/wireless/mwifiex/main.c   | 2 +-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/chromeos/config/snow-android.fragment b/chromeos/config/snow-android.fragment
+index 36efb0cc..36ee12d3 100644
+--- a/chromeos/config/snow-android.fragment
++++ b/chromeos/config/snow-android.fragment
+@@ -39,3 +39,9 @@ CONFIG_MALI_PLATFORM_THIRDPARTY=y
+ CONFIG_MALI_PLATFORM_THIRDPARTY_NAME="chromebook"
+ # vgem registers before the display driver and takes card0/renderD128
+ # CONFIG_DRM_VGEM is not set
++# Wi-Fi built in, with its firmware (SD8797)
++CONFIG_CFG80211=y
++CONFIG_MWIFIEX=y
++CONFIG_MWIFIEX_SDIO=y
++CONFIG_EXTRA_FIRMWARE="mrvl/sd8797_uapsta.bin"
++CONFIG_EXTRA_FIRMWARE_DIR="/home/user/android-snow/firmware"
+diff --git a/drivers/net/wireless/mwifiex/main.c b/drivers/net/wireless/mwifiex/main.c
+index 459773b8..115f614e 100644
+--- a/drivers/net/wireless/mwifiex/main.c
++++ b/drivers/net/wireless/mwifiex/main.c
+@@ -514,7 +514,7 @@ static void mwifiex_fw_dpc(const struct firmware *firmware, void *context)
+ 
+ 	rtnl_lock();
+ 	/* Create station interface by default */
+-	if (!mwifiex_add_virtual_intf(adapter->wiphy, "mlan%d",
++	if (!mwifiex_add_virtual_intf(adapter->wiphy, "wlan%d",
+ 				      NL80211_IFTYPE_STATION, NULL, NULL)) {
+ 		mwifiex_dbg(adapter, ERROR,
+ 			    "cannot create default STA interface\n");
+-- 
+2.34.1
+

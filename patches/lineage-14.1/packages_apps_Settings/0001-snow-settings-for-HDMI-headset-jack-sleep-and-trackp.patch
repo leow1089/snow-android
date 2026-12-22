@@ -1,0 +1,439 @@
+From d12262112903eeaf5ba6a4f2cbda4359ce55094a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 01:46:05 +0800
+Subject: [PATCH] snow: settings for HDMI, headset jack, sleep and trackpad
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: Id4f9aaf3074052fda2b8819b9c2fdb0aa2a774be
+---
+ res/values/snow_hdmi.xml                      | 59 +++++++++++++++++++
+ res/values/snow_jack.xml                      | 15 +++++
+ res/xml/display_settings.xml                  | 26 ++++++++
+ res/xml/language_settings.xml                 | 10 ++++
+ res/xml/sound_settings.xml                    | 16 +++++
+ src/com/android/settings/SnowHdmiHeight.java  | 10 ++++
+ .../android/settings/SnowHdmiPreference.java  | 29 +++++++++
+ src/com/android/settings/SnowHdmiRes.java     | 10 ++++
+ src/com/android/settings/SnowHdmiSound.java   | 10 ++++
+ src/com/android/settings/SnowHdmiWidth.java   | 10 ++++
+ .../android/settings/SnowPalmPreference.java  | 27 +++++++++
+ .../android/settings/SnowSleepPreference.java | 27 +++++++++
+ .../android/settings/SnowTouchPreference.java | 27 +++++++++
+ .../notification/SnowJackPreference.java      | 30 ++++++++++
+ 14 files changed, 306 insertions(+)
+ create mode 100644 res/values/snow_hdmi.xml
+ create mode 100644 res/values/snow_jack.xml
+ create mode 100644 src/com/android/settings/SnowHdmiHeight.java
+ create mode 100644 src/com/android/settings/SnowHdmiPreference.java
+ create mode 100644 src/com/android/settings/SnowHdmiRes.java
+ create mode 100644 src/com/android/settings/SnowHdmiSound.java
+ create mode 100644 src/com/android/settings/SnowHdmiWidth.java
+ create mode 100644 src/com/android/settings/SnowPalmPreference.java
+ create mode 100644 src/com/android/settings/SnowSleepPreference.java
+ create mode 100644 src/com/android/settings/SnowTouchPreference.java
+ create mode 100644 src/com/android/settings/notification/SnowJackPreference.java
+
+diff --git a/res/values/snow_hdmi.xml b/res/values/snow_hdmi.xml
+new file mode 100644
+index 0000000..30d406e
+--- /dev/null
++++ b/res/values/snow_hdmi.xml
+@@ -0,0 +1,59 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string-array name="snow_hdmi_res_entries" translatable="false">
++        <item>1080p</item>
++        <item>720p</item>
++        <item>576p</item>
++        <item>480p</item>
++    </string-array>
++    <string-array name="snow_hdmi_res_values" translatable="false">
++        <item>1920x1080</item>
++        <item>1280x720</item>
++        <item>720x576</item>
++        <item>720x480</item>
++    </string-array>
++    <string-array name="snow_hdmi_zoom_entries" translatable="false">
++        <item>200%</item>
++        <item>175%</item>
++        <item>150%</item>
++        <item>130%</item>
++        <item>120%</item>
++        <item>110%</item>
++        <item>105%</item>
++        <item>100%</item>
++        <item>98%</item>
++        <item>96%</item>
++        <item>94%</item>
++        <item>92%</item>
++        <item>90%</item>
++        <item>88%</item>
++        <item>85%</item>
++    </string-array>
++    <string-array name="snow_hdmi_zoom_values" translatable="false">
++        <item>200</item>
++        <item>175</item>
++        <item>150</item>
++        <item>130</item>
++        <item>120</item>
++        <item>110</item>
++        <item>105</item>
++        <item>100</item>
++        <item>98</item>
++        <item>96</item>
++        <item>94</item>
++        <item>92</item>
++        <item>90</item>
++        <item>88</item>
++        <item>85</item>
++    </string-array>
++    <string-array name="snow_hdmi_sound_entries" translatable="false">
++        <item>TV or projector</item>
++        <item>Laptop speakers</item>
++        <item>Both</item>
++    </string-array>
++    <string-array name="snow_hdmi_sound_values" translatable="false">
++        <item>tv</item>
++        <item>laptop</item>
++        <item>both</item>
++    </string-array>
++</resources>
+diff --git a/res/values/snow_jack.xml b/res/values/snow_jack.xml
+new file mode 100644
+index 0000000..f61023a
+--- /dev/null
++++ b/res/values/snow_jack.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string-array name="snow_jack_entries" translatable="false">
++        <item>Automatic</item>
++        <item>Headset (sound and mic)</item>
++        <item>External mic (sound from speakers)</item>
++        <item>Headphones (built-in mic)</item>
++    </string-array>
++    <string-array name="snow_jack_values" translatable="false">
++        <item>auto</item>
++        <item>headset</item>
++        <item>mic</item>
++        <item>headphones</item>
++    </string-array>
++</resources>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 114921e..c47ea4c 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -166,4 +166,30 @@
+ 
+     </PreferenceCategory>
+ 
++    <com.android.settings.SnowHdmiRes
++            android:key="snow_hdmi_res"
++            android:title="HDMI resolution"
++            android:summary="%s"
++            android:entries="@array/snow_hdmi_res_entries"
++            android:entryValues="@array/snow_hdmi_res_values" />
++
++    <com.android.settings.SnowHdmiWidth
++            android:key="snow_hdmi_w"
++            android:title="HDMI picture width"
++            android:summary="%s"
++            android:entries="@array/snow_hdmi_zoom_entries"
++            android:entryValues="@array/snow_hdmi_zoom_values" />
++
++    <com.android.settings.SnowHdmiHeight
++            android:key="snow_hdmi_h"
++            android:title="HDMI picture height"
++            android:summary="%s"
++            android:entries="@array/snow_hdmi_zoom_entries"
++            android:entryValues="@array/snow_hdmi_zoom_values" />
++
++    <com.android.settings.SnowSleepPreference
++            android:key="snow_deep_sleep"
++            android:title="Sleep when locked"
++            android:summary="Saves battery while the screen is off" />
++
+ </PreferenceScreen>
+diff --git a/res/xml/language_settings.xml b/res/xml/language_settings.xml
+index 1f19071..e138b13 100644
+--- a/res/xml/language_settings.xml
++++ b/res/xml/language_settings.xml
+@@ -77,6 +77,16 @@
+             android:key="pointer_settings_category"
+             android:title="@string/pointer_settings_category">
+ 
++        <com.android.settings.SnowPalmPreference
++                android:key="snow_palm"
++                android:title="Palm rejection"
++                android:summary="Ignore the trackpad while typing, at its edges and under a palm" />
++
++        <com.android.settings.SnowTouchPreference
++                android:key="snow_tp_touch"
++                android:title="Trackpad as touch"
++                android:summary="Clicks and drags act as finger touches, for games" />
++
+         <com.android.settings.PointerSpeedPreference
+                 android:key="pointer_speed"
+                 android:title="@string/pointer_speed"
+diff --git a/res/xml/sound_settings.xml b/res/xml/sound_settings.xml
+index 1d1813d..f152119 100644
+--- a/res/xml/sound_settings.xml
++++ b/res/xml/sound_settings.xml
+@@ -116,4 +116,20 @@
+                 android:title="@string/wifi_display_settings_title"
+                 android:fragment="com.android.settings.wfd.WifiDisplaySettings" />
+ 
++    <com.android.settings.SnowHdmiSound
++            android:key="snow_hdmi_sound"
++            android:title="HDMI sound"
++            android:summary="%s"
++            android:entries="@array/snow_hdmi_sound_entries"
++            android:entryValues="@array/snow_hdmi_sound_values" />
++
++        <com.android.settings.notification.SnowJackPreference
++            android:key="snow_headphone_jack"
++            android:title="Headphone jack"
++            android:dialogTitle="What is in the headphone jack?"
++            android:summary="%s"
++            android:entries="@array/snow_jack_entries"
++            android:entryValues="@array/snow_jack_values"
++            android:order="100" />
++
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/SnowHdmiHeight.java b/src/com/android/settings/SnowHdmiHeight.java
+new file mode 100644
+index 0000000..74d8d10
+--- /dev/null
++++ b/src/com/android/settings/SnowHdmiHeight.java
+@@ -0,0 +1,10 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.util.AttributeSet;
++
++public class SnowHdmiHeight extends SnowHdmiPreference {
++    public SnowHdmiHeight(Context context, AttributeSet attrs) {
++        super(context, attrs, "persist.sys.snow.hdmi_h", "100");
++    }
++}
+diff --git a/src/com/android/settings/SnowHdmiPreference.java b/src/com/android/settings/SnowHdmiPreference.java
+new file mode 100644
+index 0000000..e0feda6
+--- /dev/null
++++ b/src/com/android/settings/SnowHdmiPreference.java
+@@ -0,0 +1,29 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.support.v7.preference.ListPreference;
++import android.util.AttributeSet;
++
++/** HDMI output choice, read by the snow gralloc while a display is plugged in. */
++class SnowHdmiPreference extends ListPreference {
++    private final String mName;
++
++    SnowHdmiPreference(Context context, AttributeSet attrs, String name, String initial) {
++        super(context, attrs);
++        mName = name;
++        setValue(SystemProperties.get(name, initial));
++    }
++
++    @Override
++    protected boolean persistString(String value) {
++        SystemProperties.set(mName, value);
++        notifyChanged();
++        return true;
++    }
++
++    @Override
++    protected String getPersistedString(String defaultValue) {
++        return SystemProperties.get(mName, defaultValue);
++    }
++}
+diff --git a/src/com/android/settings/SnowHdmiRes.java b/src/com/android/settings/SnowHdmiRes.java
+new file mode 100644
+index 0000000..bcceadd
+--- /dev/null
++++ b/src/com/android/settings/SnowHdmiRes.java
+@@ -0,0 +1,10 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.util.AttributeSet;
++
++public class SnowHdmiRes extends SnowHdmiPreference {
++    public SnowHdmiRes(Context context, AttributeSet attrs) {
++        super(context, attrs, "persist.sys.snow.hdmi_res", "1280x720");
++    }
++}
+diff --git a/src/com/android/settings/SnowHdmiSound.java b/src/com/android/settings/SnowHdmiSound.java
+new file mode 100644
+index 0000000..807006b
+--- /dev/null
++++ b/src/com/android/settings/SnowHdmiSound.java
+@@ -0,0 +1,10 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.util.AttributeSet;
++
++public class SnowHdmiSound extends SnowHdmiPreference {
++    public SnowHdmiSound(Context context, AttributeSet attrs) {
++        super(context, attrs, "persist.audio.snow.hdmi", "tv");
++    }
++}
+diff --git a/src/com/android/settings/SnowHdmiWidth.java b/src/com/android/settings/SnowHdmiWidth.java
+new file mode 100644
+index 0000000..cb6fb1e
+--- /dev/null
++++ b/src/com/android/settings/SnowHdmiWidth.java
+@@ -0,0 +1,10 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.util.AttributeSet;
++
++public class SnowHdmiWidth extends SnowHdmiPreference {
++    public SnowHdmiWidth(Context context, AttributeSet attrs) {
++        super(context, attrs, "persist.sys.snow.hdmi_w", "100");
++    }
++}
+diff --git a/src/com/android/settings/SnowPalmPreference.java b/src/com/android/settings/SnowPalmPreference.java
+new file mode 100644
+index 0000000..2aa6c63
+--- /dev/null
++++ b/src/com/android/settings/SnowPalmPreference.java
+@@ -0,0 +1,27 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.support.v14.preference.SwitchPreference;
++import android.util.AttributeSet;
++
++/** Trackpad palm rejection. On by default. */
++public class SnowPalmPreference extends SwitchPreference {
++    private static final String PROPERTY = "persist.sys.snow.palm";
++
++    public SnowPalmPreference(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        setChecked(SystemProperties.getBoolean(PROPERTY, true));
++    }
++
++    @Override
++    protected boolean persistBoolean(boolean value) {
++        SystemProperties.set(PROPERTY, value ? "1" : "0");
++        return true;
++    }
++
++    @Override
++    protected boolean getPersistedBoolean(boolean defaultValue) {
++        return SystemProperties.getBoolean(PROPERTY, true);
++    }
++}
+diff --git a/src/com/android/settings/SnowSleepPreference.java b/src/com/android/settings/SnowSleepPreference.java
+new file mode 100644
+index 0000000..3334826
+--- /dev/null
++++ b/src/com/android/settings/SnowSleepPreference.java
+@@ -0,0 +1,27 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.support.v14.preference.SwitchPreference;
++import android.util.AttributeSet;
++
++/** Lets snow really suspend when the screen is off. On by default. */
++public class SnowSleepPreference extends SwitchPreference {
++    private static final String PROPERTY = "persist.sys.snow.deepsleep";
++
++    public SnowSleepPreference(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        setChecked(SystemProperties.getBoolean(PROPERTY, true));
++    }
++
++    @Override
++    protected boolean persistBoolean(boolean value) {
++        SystemProperties.set(PROPERTY, value ? "1" : "0");
++        return true;
++    }
++
++    @Override
++    protected boolean getPersistedBoolean(boolean defaultValue) {
++        return SystemProperties.getBoolean(PROPERTY, true);
++    }
++}
+diff --git a/src/com/android/settings/SnowTouchPreference.java b/src/com/android/settings/SnowTouchPreference.java
+new file mode 100644
+index 0000000..c548902
+--- /dev/null
++++ b/src/com/android/settings/SnowTouchPreference.java
+@@ -0,0 +1,27 @@
++package com.android.settings;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.support.v14.preference.SwitchPreference;
++import android.util.AttributeSet;
++
++/** Sends trackpad clicks to apps as finger touches. Off by default. */
++public class SnowTouchPreference extends SwitchPreference {
++    private static final String PROPERTY = "persist.sys.snow.tp_touch";
++
++    public SnowTouchPreference(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        setChecked(SystemProperties.getBoolean(PROPERTY, false));
++    }
++
++    @Override
++    protected boolean persistBoolean(boolean value) {
++        SystemProperties.set(PROPERTY, value ? "1" : "0");
++        return true;
++    }
++
++    @Override
++    protected boolean getPersistedBoolean(boolean defaultValue) {
++        return SystemProperties.getBoolean(PROPERTY, false);
++    }
++}
+diff --git a/src/com/android/settings/notification/SnowJackPreference.java b/src/com/android/settings/notification/SnowJackPreference.java
+new file mode 100644
+index 0000000..a9a4efb
+--- /dev/null
++++ b/src/com/android/settings/notification/SnowJackPreference.java
+@@ -0,0 +1,30 @@
++package com.android.settings.notification;
++
++import android.content.Context;
++import android.os.SystemProperties;
++import android.support.v7.preference.ListPreference;
++import android.util.AttributeSet;
++
++/** Headphone jack choice, read by the snow audio HAL. */
++public class SnowJackPreference extends ListPreference {
++    private static final String PROPERTY = "persist.audio.snow.jack";
++
++    public SnowJackPreference(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        // Show the stored choice. A default value would overwrite it, because
++        // nothing is kept in the app's own preferences.
++        setValue(SystemProperties.get(PROPERTY, "auto"));
++    }
++
++    @Override
++    protected boolean persistString(String value) {
++        SystemProperties.set(PROPERTY, value);
++        notifyChanged();
++        return true;
++    }
++
++    @Override
++    protected String getPersistedString(String defaultValue) {
++        return SystemProperties.get(PROPERTY, "auto");
++    }
++}
+-- 
+2.34.1
+

@@ -1,0 +1,50 @@
+From ace9ac857f9adcd3c1857824af3d8505f0e698a2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 20:11:05 +0800
+Subject: [PATCH 15/21] s5p-mfc: report resolution changes to Android codecs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/media/platform/s5p-mfc/s5p_mfc_dec.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+index 7ed10cd9..56fc08ed 100644
+--- a/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/s5p-mfc/s5p_mfc_dec.c
+@@ -343,7 +343,21 @@ static struct s5p_mfc_fmt *find_format(unsigned int fourcc, unsigned int t)
+ 	return NULL;
+ }
+ 
++/* Samsung's Android codecs ask this to tell a new resolution from the end of
++ * the stream */
++#define SNOW_CID_CHECK_STATE (V4L2_CTRL_CLASS_MPEG | 0x200d)
++
+ static struct mfc_control controls[] = {
++	{
++		.id = SNOW_CID_CHECK_STATE,
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.name = "Resolution Changed",
++		.minimum = 0,
++		.maximum = 1,
++		.step = 1,
++		.default_value = 0,
++		.is_volatile = 1,
++	},
+ 	{
+ 		.id = V4L2_CID_MPEG_MFC51_VIDEO_DECODER_H264_DISPLAY_DELAY,
+ 		.type = V4L2_CTRL_TYPE_INTEGER,
+@@ -1220,6 +1234,10 @@ static int s5p_mfc_dec_g_v_ctrl(struct v4l2_ctrl *ctrl)
+ 	struct s5p_mfc_dev *dev = ctx->dev;
+ 
+ 	switch (ctrl->id) {
++	case SNOW_CID_CHECK_STATE:
++		ctrl->val = ctx->state >= MFCINST_RES_CHANGE_INIT &&
++			    ctx->state <= MFCINST_RES_CHANGE_END;
++		break;
+ 	case V4L2_CID_MIN_BUFFERS_FOR_CAPTURE:
+ 		if (ctx->state >= MFCINST_HEAD_PARSED &&
+ 		    ctx->state < MFCINST_ERROR) {
+-- 
+2.34.1
+

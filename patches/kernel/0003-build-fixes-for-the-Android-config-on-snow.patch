@@ -1,0 +1,42 @@
+From 85b494a3ad677a8344eba80c4c990fed223d3207 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 21:47:21 +0800
+Subject: [PATCH 03/21] build fixes for the Android config on snow
+
+mm/memcontrol.c: memcg_propagate_kmem is unused without MEMCG_KMEM.
+sync.h: declare struct seq_file for the r5p0 Mali sync code.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ drivers/staging/android/sync.h | 1 +
+ mm/memcontrol.c                | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/staging/android/sync.h b/drivers/staging/android/sync.h
+index e0701de8..86899e0b 100644
+--- a/drivers/staging/android/sync.h
++++ b/drivers/staging/android/sync.h
+@@ -22,6 +22,7 @@
+ 
+ #include "uapi/sync.h"
+ 
++struct seq_file;
+ struct sync_timeline;
+ struct sync_pt;
+ struct sync_fence;
+diff --git a/mm/memcontrol.c b/mm/memcontrol.c
+index 7567ea7c..c8624e57 100644
+--- a/mm/memcontrol.c
++++ b/mm/memcontrol.c
+@@ -4989,7 +4989,7 @@ out:
+ 	return ret;
+ }
+ 
+-static int memcg_propagate_kmem(struct mem_cgroup *memcg)
++static int __maybe_unused memcg_propagate_kmem(struct mem_cgroup *memcg)
+ {
+ 	int ret = 0;
+ 	struct mem_cgroup *parent = parent_mem_cgroup(memcg);
+-- 
+2.34.1
+

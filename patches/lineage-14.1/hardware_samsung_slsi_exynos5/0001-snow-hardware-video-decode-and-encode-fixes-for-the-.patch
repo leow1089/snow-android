@@ -1,0 +1,1406 @@
+From 7ec5a404179f4d7473a4b01123ca531ff02a5b43 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 01:46:05 +0800
+Subject: [PATCH] snow: hardware video decode and encode fixes for the 3.8
+ kernel
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Change-Id: I849cdc3577454c6c03226026038309b2e3ccda2b
+---
+ .../mfc_v4l2/dec/src/ExynosVideoDecoder.c     | 165 +++++++------
+ .../mfc_v4l2/enc/src/ExynosVideoEncoder.c     | 102 +++-----
+ .../exynos5/mfc_v4l2/include/ExynosVideoDec.h |   4 +
+ .../exynos5/mfc_v4l2/include/ExynosVideoEnc.h |   3 +
+ .../exynos_omx/component/video/dec/Android.mk |   3 +-
+ .../component/video/dec/Exynos_OMX_Vdec.c     | 100 +++++++-
+ .../component/video/dec/Exynos_OMX_Vdec.h     |   7 +
+ .../video/dec/Exynos_OMX_VdecControl.c        |   2 +-
+ .../video/dec/h264/Exynos_OMX_H264dec.c       |  19 +-
+ .../video/dec/mpeg4/Exynos_OMX_Mpeg4dec.c     |  17 +-
+ .../exynos_omx/component/video/dec/snow_gsc.c | 217 ++++++++++++++++++
+ .../exynos_omx/component/video/dec/snow_gsc.h |  18 ++
+ .../video/dec/vp8/Exynos_OMX_Vp8dec.c         |  17 +-
+ .../component/video/enc/Exynos_OMX_Venc.c     |  57 +++++
+ .../video/enc/h264/Exynos_OMX_H264enc.c       |  10 +
+ .../exynos_omx/osal/Exynos_OSAL_Android.cpp   |  31 ++-
+ .../exynos_omx/osal/Exynos_OSAL_Android.h     |   4 +
+ 17 files changed, 599 insertions(+), 177 deletions(-)
+ create mode 100644 exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.c
+ create mode 100644 exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.h
+
+diff --git a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/dec/src/ExynosVideoDecoder.c b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/dec/src/ExynosVideoDecoder.c
+index 7e7693c..e7c411a 100644
+--- a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/dec/src/ExynosVideoDecoder.c
++++ b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/dec/src/ExynosVideoDecoder.c
+@@ -121,7 +121,7 @@ static void *MFC_Decoder_Init(int nMemoryType)
+ {
+     ExynosVideoDecContext *pCtx     = NULL;
+     pthread_mutex_t       *pMutex   = NULL;
+-    int                    needCaps = (V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_STREAMING);
++    int                    needCaps = (V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE | V4L2_CAP_STREAMING);
+ 
+     pCtx = (ExynosVideoDecContext *)malloc(sizeof(*pCtx));
+     if (pCtx == NULL) {
+@@ -255,6 +255,9 @@ static ExynosVideoErrorType MFC_Decoder_Finalize(void *pHandle)
+         for (i = 0; i < pCtx->nOutbufs; i++) {
+             for (j = 0; j < VIDEO_DECODER_OUTBUF_PLANES; j++) {
+                 pVideoPlane = &pCtx->pOutbuf[i].planes[j];
++                if ((int)pVideoPlane->fd > 0)
++                    close(pVideoPlane->fd);
++                pVideoPlane->fd = 0;
+                 if (pVideoPlane->addr != NULL) {
+                     munmap(pVideoPlane->addr, pVideoPlane->allocSize);
+                     pVideoPlane->addr = NULL;
+@@ -292,21 +295,11 @@ static ExynosVideoErrorType MFC_Decoder_Set_FrameTag(
+     int   frameTag)
+ {
+     ExynosVideoDecContext *pCtx = (ExynosVideoDecContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_FRAME_TAG, frameTag) != 0) {
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+ 
+-EXIT:
+-    return ret;
++    if (pCtx == NULL)
++        return VIDEO_ERROR_BADPARAM;
++    pCtx->nInTag = frameTag;
++    return VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -315,17 +308,8 @@ EXIT:
+ static int MFC_Decoder_Get_FrameTag(void *pHandle)
+ {
+     ExynosVideoDecContext *pCtx = (ExynosVideoDecContext *)pHandle;
+-    int frameTag = -1;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        goto EXIT;
+-    }
+-
+-    exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_FRAME_TAG, &frameTag);
+ 
+-EXIT:
+-    return frameTag;
++    return pCtx == NULL ? -1 : pCtx->nOutTag;
+ }
+ 
+ /*
+@@ -558,22 +542,8 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Decoder_Enable_Cacheable_Inbuf(void *pHandle)
+ {
+-    ExynosVideoDecContext *pCtx = (ExynosVideoDecContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hDec, V4L2_CID_CACHEABLE, 2) != 0) {
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return ret;
++    /* not in the mainline s5p-mfc driver, and not needed by it */
++    return pHandle == NULL ? VIDEO_ERROR_BADPARAM : VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -581,22 +551,8 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Decoder_Enable_Cacheable_Outbuf(void *pHandle)
+ {
+-    ExynosVideoDecContext *pCtx = (ExynosVideoDecContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hDec, V4L2_CID_CACHEABLE, 1) != 0) {
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return ret;
++    /* not in the mainline s5p-mfc driver, and not needed by it */
++    return pHandle == NULL ? VIDEO_ERROR_BADPARAM : VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -1040,6 +996,18 @@ static ExynosVideoErrorType MFC_Decoder_Setup_Outbuf(
+ 
+                 pVideoPlane->allocSize = buf.m.planes[j].length;
+                 pVideoPlane->dataSize = 0;
++
++                /* snow: a dma-buf of it for the G-Scaler */
++                {
++                    struct v4l2_exportbuffer eb;
++
++                    memset(&eb, 0, sizeof(eb));
++                    eb.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
++                    eb.index = i;
++                    eb.plane = j;
++                    eb.flags = O_CLOEXEC;
++                    pVideoPlane->fd = ioctl(pCtx->hDec, VIDIOC_EXPBUF, &eb) ? 0 : eb.fd;
++                }
+             }
+ 
+             pCtx->pOutbuf[i].pGeometry = &pCtx->outbufGeometry;
+@@ -1348,7 +1316,8 @@ static ExynosVideoErrorType MFC_Decoder_Clear_RegisteredBuffer_Outbuf(void *pHan
+     }
+ 
+     for (nIndex = 0; nIndex < pCtx->nOutbufs; nIndex++) {
+-        pCtx->pOutbuf[nIndex].planes[0].addr = NULL;
++        if (pCtx->bShareOutbuf)
++            pCtx->pOutbuf[nIndex].planes[0].addr = NULL;
+         pCtx->pOutbuf[nIndex].bRegistered = VIDEO_FALSE;
+     }
+ 
+@@ -1500,6 +1469,7 @@ static ExynosVideoErrorType MFC_Decoder_Enqueue_Inbuf(
+ 
+     pthread_mutex_unlock(pMutex);
+ 
++    buf.timestamp.tv_sec = pCtx->nInTag;
+     if (exynos_v4l2_qbuf(pCtx->hDec, &buf) != 0) {
+         ALOGE("%s: Failed to enqueue input buffer", __func__);
+         pthread_mutex_lock(pMutex);
+@@ -1606,6 +1576,7 @@ EXIT:
+  */
+ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Inbuf(void *pHandle)
+ {
++    struct v4l2_plane dqPlanes[VIDEO_MAX_PLANES];
+     ExynosVideoDecContext *pCtx     = (ExynosVideoDecContext *)pHandle;
+     ExynosVideoBuffer     *pInbuf   = NULL;
+     pthread_mutex_t       *pMutex = NULL;
+@@ -1631,6 +1602,11 @@ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Inbuf(void *pHandle)
+     else
+         buf.memory = V4L2_MEMORY_MMAP;
+ 
++    /* snow: the mainline driver needs a plane array to dequeue */
++    memset(dqPlanes, 0, sizeof(dqPlanes));
++    buf.m.planes = dqPlanes;
++    buf.length = VIDEO_MAX_PLANES;
++
+     if (exynos_v4l2_dqbuf(pCtx->hDec, &buf) != 0) {
+         pInbuf = NULL;
+         goto EXIT;
+@@ -1656,6 +1632,7 @@ EXIT:
+  */
+ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Outbuf(void *pHandle)
+ {
++    struct v4l2_plane dqPlanes[VIDEO_MAX_PLANES];
+     ExynosVideoDecContext *pCtx    = (ExynosVideoDecContext *)pHandle;
+     ExynosVideoBuffer     *pOutbuf = NULL;
+     pthread_mutex_t       *pMutex = NULL;
+@@ -1682,6 +1659,11 @@ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Outbuf(void *pHandle)
+         buf.memory = V4L2_MEMORY_MMAP;
+ 
+     /* HACK: pOutbuf return -1 means DECODING_ONLY for almost cases */
++    /* snow: the mainline driver needs a plane array to dequeue */
++    memset(dqPlanes, 0, sizeof(dqPlanes));
++    buf.m.planes = dqPlanes;
++    buf.length = VIDEO_MAX_PLANES;
++
+     if (exynos_v4l2_dqbuf(pCtx->hDec, &buf) != 0) {
+         pOutbuf = NULL;
+         goto EXIT;
+@@ -1697,7 +1679,13 @@ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Outbuf(void *pHandle)
+ 
+     pOutbuf = &pCtx->pOutbuf[buf.index];
+ 
+-    exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_DISPLAY_STATUS, &value);
++    /* mainline s5p-mfc only hands out pictures to be shown; an empty one
++     * means that the stream has ended */
++    value = buf.m.planes[0].bytesused ? 1 : 3;
++    state = 0;
++    if (value == 3)
++        exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_CHECK_STATE, &state);
++    pCtx->nOutTag = buf.timestamp.tv_sec;
+ 
+     switch (value) {
+     case 0:
+@@ -1710,7 +1698,6 @@ static ExynosVideoBuffer *MFC_Decoder_Dequeue_Outbuf(void *pHandle)
+         pOutbuf->displayStatus = VIDEO_FRAME_STATUS_DISPLAY_ONLY;
+         break;
+     case 3:
+-        exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_CHECK_STATE, &state);
+         if (state == 1) /* Resolution is changed */
+             pOutbuf->displayStatus = VIDEO_FRAME_STATUS_CHANGE_RESOL;
+         else            /* Decoding is finished */
+@@ -1846,6 +1833,21 @@ static ExynosVideoErrorType MFC_Decoder_Cleanup_Buffer_Outbuf(void *pHandle)
+         goto EXIT;
+     }
+ 
++    /* the driver only frees buffers that are no longer mapped */
++    if (!pCtx->bShareOutbuf && pCtx->pOutbuf != NULL) {
++        for (int i = 0; i < pCtx->nOutbufs; i++) {
++            for (int j = 0; j < VIDEO_DECODER_OUTBUF_PLANES; j++) {
++                ExynosVideoPlane *plane = &pCtx->pOutbuf[i].planes[j];
++                if ((int)plane->fd > 0)
++                    close(plane->fd);
++                plane->fd = 0;
++                if (plane->addr != NULL)
++                    munmap(plane->addr, plane->allocSize);
++                plane->addr = NULL;
++            }
++        }
++    }
++
+     nBufferCount = 0; /* for clean-up */
+ 
+     memset(&req, 0, sizeof(req));
+@@ -2001,7 +2003,7 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionEnqueue_Outbuf(
+     pCtx->pOutbuf[buf.index].bQueued = VIDEO_TRUE;
+     pCtx->pOutbuf[buf.index].bSlotUsed = VIDEO_TRUE;
+ 
+-    buf.memory = pCtx->nMemoryType;
++    buf.memory = pCtx->bShareOutbuf ? pCtx->nMemoryType : V4L2_MEMORY_MMAP;
+     for (i = 0; i < nPlanes; i++) {
+         /* V4L2_MEMORY_USERPTR */
+         buf.m.planes[i].m.userptr = (unsigned long)pBuffer[i];
+@@ -2010,6 +2012,9 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionEnqueue_Outbuf(
+         buf.m.planes[i].length = allocLen[i];
+         buf.m.planes[i].bytesused = dataSize[i];
+ 
++        if (!pCtx->bShareOutbuf)
++            continue; /* keep the mapping */
++
+         /* Temporary storage for Dequeue */
+         pCtx->pOutbuf[buf.index].planes[i].addr = (unsigned long)pBuffer[i];
+         pCtx->pOutbuf[buf.index].planes[i].fd = (unsigned int)pFd[i];
+@@ -2057,6 +2062,7 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionDequeue_Outbuf(
+     void              *pHandle,
+     ExynosVideoBuffer *pVideoBuffer)
+ {
++    struct v4l2_plane dqPlanes[VIDEO_MAX_PLANES];
+     ExynosVideoDecContext  *pCtx    = (ExynosVideoDecContext *)pHandle;
+     ExynosVideoErrorType    ret     = VIDEO_ERROR_NONE;
+     pthread_mutex_t        *pMutex = NULL;
+@@ -2086,6 +2092,11 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionDequeue_Outbuf(
+         buf.memory = V4L2_MEMORY_MMAP;
+ 
+     /* HACK: pOutbuf return -1 means DECODING_ONLY for almost cases */
++    /* snow: the mainline driver needs a plane array to dequeue */
++    memset(dqPlanes, 0, sizeof(dqPlanes));
++    buf.m.planes = dqPlanes;
++    buf.length = VIDEO_MAX_PLANES;
++
+     if (exynos_v4l2_dqbuf(pCtx->hDec, &buf) != 0) {
+         pOutbuf = NULL;
+         ret = VIDEO_ERROR_APIFAIL;
+@@ -2096,7 +2107,13 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionDequeue_Outbuf(
+     pthread_mutex_lock(pMutex);
+ 
+     pOutbuf = &pCtx->pOutbuf[buf.index];
+-    exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_DISPLAY_STATUS, &value);
++    /* mainline s5p-mfc only hands out pictures to be shown; an empty one
++     * means that the stream has ended */
++    value = buf.m.planes[0].bytesused ? 1 : 3;
++    state = 0;
++    if (value == 3)
++        exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_CHECK_STATE, &state);
++    pCtx->nOutTag = buf.timestamp.tv_sec;
+ 
+     switch (value) {
+     case 0:
+@@ -2109,7 +2126,6 @@ static ExynosVideoErrorType MFC_Decoder_ExtensionDequeue_Outbuf(
+         pOutbuf->displayStatus = VIDEO_FRAME_STATUS_DISPLAY_ONLY;
+         break;
+     case 3:
+-        exynos_v4l2_g_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC51_VIDEO_CHECK_STATE, &state);
+         if (state == 1) /* Resolution is changed */
+             pOutbuf->displayStatus = VIDEO_FRAME_STATUS_CHANGE_RESOL;
+         else            /* Decoding is finished */
+@@ -2158,27 +2174,8 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Decoder_Enable_DynamicDPB(void *pHandle)
+ {
+-    ExynosVideoDecContext *pCtx = (ExynosVideoDecContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC_SET_DYNAMIC_DPB_MODE, 1) != 0) {
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hDec, V4L2_CID_MPEG_MFC_SET_USER_SHARED_HANDLE, pCtx->nPrivateDataShareFD) != 0) {
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return ret;
++    /* not in the mainline s5p-mfc driver, and not needed by it */
++    return pHandle == NULL ? VIDEO_ERROR_BADPARAM : VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+diff --git a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/enc/src/ExynosVideoEncoder.c b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/enc/src/ExynosVideoEncoder.c
+index d48d099..9cb6aa7 100644
+--- a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/enc/src/ExynosVideoEncoder.c
++++ b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/enc/src/ExynosVideoEncoder.c
+@@ -125,7 +125,7 @@ static void *MFC_Encoder_Init(int nMemoryType)
+ {
+     ExynosVideoEncContext *pCtx     = NULL;
+     pthread_mutex_t       *pMutex   = NULL;
+-    int needCaps = (V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_STREAMING);
++    int needCaps = (V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_OUTPUT_MPLANE | V4L2_CAP_STREAMING);
+ 
+     pCtx = (ExynosVideoEncContext *)malloc(sizeof(*pCtx));
+     if (pCtx == NULL) {
+@@ -637,10 +637,12 @@ static ExynosVideoErrorType MFC_Encoder_Set_EncParam (
+     ext_ctrls.ctrl_class = V4L2_CTRL_CLASS_MPEG;
+     ext_ctrls.controls = ext_ctrl;
+ 
+-    if (exynos_v4l2_s_ext_ctrl(pCtx->hEnc, &ext_ctrls) != 0) {
+-        ALOGE("%s: Failed to s_ext_ctrl", __func__);
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
++    /* one at a time: the mainline driver lacks some of these, and one
++     * unknown control would fail the whole list */
++    for (unsigned int n = 0; n < ext_ctrls.count; n++) {
++        if (exynos_v4l2_s_ctrl(pCtx->hEnc, ext_ctrl[n].id, ext_ctrl[n].value) != 0)
++            ALOGW("%s: control 0x%x = %d not taken", __func__,
++                  ext_ctrl[n].id, ext_ctrl[n].value);
+     }
+ 
+ EXIT:
+@@ -655,22 +657,11 @@ static ExynosVideoErrorType MFC_Encoder_Set_FrameTag(
+     int     frameTag)
+ {
+     ExynosVideoEncContext *pCtx = (ExynosVideoEncContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hEnc, V4L2_CID_MPEG_MFC51_VIDEO_FRAME_TAG, frameTag) != 0) {
+-        ALOGE("%s: Failed to s_ctrl", __func__);
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+ 
+-EXIT:
+-    return ret;
++    if (pCtx == NULL)
++        return VIDEO_ERROR_BADPARAM;
++    pCtx->nInTag = frameTag;
++    return VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -679,23 +670,8 @@ EXIT:
+ static int MFC_Encoder_Get_FrameTag(void *pHandle)
+ {
+     ExynosVideoEncContext *pCtx = (ExynosVideoEncContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    int frameTag = -1;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        goto EXIT;
+-    }
+ 
+-    if (exynos_v4l2_g_ctrl(pCtx->hEnc, V4L2_CID_MPEG_MFC51_VIDEO_FRAME_TAG, &frameTag) != 0) {
+-        ALOGE("%s: Failed to g_ctrl", __func__);
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return frameTag;
++    return pCtx == NULL ? -1 : pCtx->nOutTag;
+ }
+ 
+ /*
+@@ -857,23 +833,8 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Encoder_Enable_Cacheable_Inbuf(void *pHandle)
+ {
+-    ExynosVideoEncContext *pCtx = (ExynosVideoEncContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hEnc, V4L2_CID_CACHEABLE, 2) != 0) {
+-        ALOGE("%s: Failed V4L2_CID_CACHEABLE", __func__);
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return ret;
++    /* not in the mainline s5p-mfc driver, and not needed by it */
++    return pHandle == NULL ? VIDEO_ERROR_BADPARAM : VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -881,23 +842,8 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Encoder_Enable_Cacheable_Outbuf(void *pHandle)
+ {
+-    ExynosVideoEncContext *pCtx = (ExynosVideoEncContext *)pHandle;
+-    ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+-
+-    if (pCtx == NULL) {
+-        ALOGE("%s: Video context info must be supplied", __func__);
+-        ret = VIDEO_ERROR_BADPARAM;
+-        goto EXIT;
+-    }
+-
+-    if (exynos_v4l2_s_ctrl(pCtx->hEnc, V4L2_CID_CACHEABLE, 1) != 0) {
+-        ALOGE("%s: Failed V4L2_CID_CACHEABLE", __func__);
+-        ret = VIDEO_ERROR_APIFAIL;
+-        goto EXIT;
+-    }
+-
+-EXIT:
+-    return ret;
++    /* not in the mainline s5p-mfc driver, and not needed by it */
++    return pHandle == NULL ? VIDEO_ERROR_BADPARAM : VIDEO_ERROR_NONE;
+ }
+ 
+ /*
+@@ -1861,6 +1807,7 @@ static ExynosVideoErrorType MFC_Encoder_Enqueue_Inbuf(
+ 
+     pthread_mutex_unlock(pMutex);
+ 
++    buf.timestamp.tv_sec = pCtx->nInTag;
+     if (exynos_v4l2_qbuf(pCtx->hEnc, &buf) != 0) {
+         ALOGE("%s: Failed to enqueue input buffer", __func__);
+         pthread_mutex_lock(pMutex);
+@@ -1989,6 +1936,7 @@ EXIT:
+  */
+ static ExynosVideoBuffer *MFC_Encoder_Dequeue_Inbuf(void *pHandle)
+ {
++    struct v4l2_plane dqPlanes[VIDEO_MAX_PLANES];
+     ExynosVideoEncContext *pCtx     = (ExynosVideoEncContext *)pHandle;
+     ExynosVideoBuffer     *pInbuf   = NULL;
+     pthread_mutex_t       *pMutex = NULL;
+@@ -2014,6 +1962,11 @@ static ExynosVideoBuffer *MFC_Encoder_Dequeue_Inbuf(void *pHandle)
+     else
+         buf.memory = V4L2_MEMORY_MMAP;
+ 
++    /* snow: the mainline driver needs a plane array to dequeue */
++    memset(dqPlanes, 0, sizeof(dqPlanes));
++    buf.m.planes = dqPlanes;
++    buf.length = VIDEO_MAX_PLANES;
++
+     if (exynos_v4l2_dqbuf(pCtx->hEnc, &buf) != 0) {
+         pInbuf = NULL;
+         goto EXIT;
+@@ -2069,6 +2022,8 @@ static ExynosVideoBuffer *MFC_Encoder_Dequeue_Outbuf(void *pHandle)
+         goto EXIT;
+     }
+ 
++    pCtx->nOutTag = buf.timestamp.tv_sec;
++
+     pMutex = (pthread_mutex_t*)pCtx->pOutMutex;
+     pthread_mutex_lock(pMutex);
+ 
+@@ -2235,6 +2190,7 @@ static ExynosVideoErrorType MFC_Encoder_ExtensionEnqueue_Inbuf(
+ 
+     pthread_mutex_unlock(pMutex);
+ 
++    buf.timestamp.tv_sec = pCtx->nInTag;
+     if (exynos_v4l2_qbuf(pCtx->hEnc, &buf) != 0) {
+         ALOGE("%s: Failed to enqueue input buffer", __func__);
+         pthread_mutex_lock(pMutex);
+@@ -2254,6 +2210,7 @@ EXIT:
+  */
+ static ExynosVideoErrorType MFC_Encoder_ExtensionDequeue_Inbuf(void *pHandle, ExynosVideoBuffer *pVideoBuffer)
+ {
++    struct v4l2_plane dqPlanes[VIDEO_MAX_PLANES];
+     ExynosVideoEncContext *pCtx     = (ExynosVideoEncContext *)pHandle;
+     ExynosVideoErrorType   ret  = VIDEO_ERROR_NONE;
+     pthread_mutex_t       *pMutex = NULL;
+@@ -2275,6 +2232,11 @@ static ExynosVideoErrorType MFC_Encoder_ExtensionDequeue_Inbuf(void *pHandle, Ex
+     buf.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+     buf.memory = pCtx->nMemoryType;
+ 
++    /* snow: the mainline driver needs a plane array to dequeue */
++    memset(dqPlanes, 0, sizeof(dqPlanes));
++    buf.m.planes = dqPlanes;
++    buf.length = VIDEO_MAX_PLANES;
++
+     if (exynos_v4l2_dqbuf(pCtx->hEnc, &buf) != 0) {
+         ALOGE("%s: Failed to dequeue input buffer", __func__);
+         ret = VIDEO_ERROR_APIFAIL;
+diff --git a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoDec.h b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoDec.h
+index 8b56a82..2459149 100644
+--- a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoDec.h
++++ b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoDec.h
+@@ -45,6 +45,10 @@ typedef struct _ExynosVideoDecContext {
+     void                *pInMutex;
+     void                *pOutMutex;
+     int                  nMemoryType;
++    /* mainline s5p-mfc has no frame tag control: the tag rides in the
++     * buffer timestamp, which the driver copies from stream to picture */
++    int                  nInTag;
++    int                  nOutTag;
+ 
+     void                *hIONHandle;
+     int                  nPrivateDataShareFD;
+diff --git a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoEnc.h b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoEnc.h
+index 5a70fb1..2315c7f 100644
+--- a/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoEnc.h
++++ b/exynos_omx/codecs/exynos_codecs/video/exynos5/mfc_v4l2/include/ExynosVideoEnc.h
+@@ -42,6 +42,9 @@ typedef struct _ExynosVideoEncContext {
+     void                *pInMutex;
+     void                *pOutMutex;
+     int                  nMemoryType;
++    /* the frame tag rides in the buffer timestamp */
++    int                  nInTag;
++    int                  nOutTag;
+ } ExynosVideoEncContext;
+ 
+ #endif /* _EXYNOS_VIDEO_ENC_H_ */
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/Android.mk b/exynos_omx/openmax/exynos_omx/component/video/dec/Android.mk
+index bbc8611..1b3e227 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/Android.mk
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/Android.mk
+@@ -5,7 +5,8 @@ LOCAL_CLANG_CFLAGS += -Wno-int-conversion
+ 
+ LOCAL_SRC_FILES := \
+ 	Exynos_OMX_VdecControl.c \
+-	Exynos_OMX_Vdec.c
++	Exynos_OMX_Vdec.c \
++	snow_gsc.c
+ 
+ LOCAL_MODULE := libExynosOMX_Vdec
+ LOCAL_ARM_MODE := arm
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.c b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.c
+index cba6046..7336b9b 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.c
+@@ -40,6 +40,9 @@
+ #include "Exynos_OSAL_Mutex.h"
+ #include "Exynos_OSAL_ETC.h"
+ #include "csc.h"
++#include "swconverter.h"
++#include <arm_neon.h>
++#include "snow_gsc.h"
+ 
+ #ifdef USE_ANB
+ #include "Exynos_OSAL_Android.h"
+@@ -137,7 +140,8 @@ void Exynos_Free_CodecBuffers(
+     for (i = 0; i < MFC_OUTPUT_BUFFER_NUM_MAX; i++) {
+         if (ppCodecBuffer[i] != NULL) {
+             for (j = 0; j < nPlaneCnt; j++) {
+-                if (ppCodecBuffer[i]->pVirAddr[j] != NULL)
++                /* picture buffers belong to the driver, see Exynos_Map_CodecBuffers */
++                if (nPortIndex == INPUT_PORT_INDEX && ppCodecBuffer[i]->pVirAddr[j] != NULL)
+                     Exynos_OSAL_SharedMemory_Free(pVideoDec->hSharedMemory, ppCodecBuffer[i]->pVirAddr[j]);
+             }
+ 
+@@ -149,6 +153,38 @@ void Exynos_Free_CodecBuffers(
+     FunctionOut();
+ }
+ 
++/* Describe the picture buffers the driver allocated and the library mapped. */
++OMX_ERRORTYPE Exynos_Map_CodecBuffers(
++    OMX_COMPONENTTYPE       *pOMXComponent,
++    OMX_U32                  nBufferCnt,
++    ExynosVideoDecBufferOps *pOutbufOps,
++    void                    *hMFCHandle)
++{
++    EXYNOS_OMX_BASECOMPONENT      *pExynosComponent = (EXYNOS_OMX_BASECOMPONENT *)pOMXComponent->pComponentPrivate;
++    EXYNOS_OMX_VIDEODEC_COMPONENT *pVideoDec        = (EXYNOS_OMX_VIDEODEC_COMPONENT *)pExynosComponent->hComponentHandle;
++    OMX_U32 i;
++    int j;
++
++    for (i = 0; i < nBufferCnt; i++) {
++        ExynosVideoBuffer *pBuffer = NULL;
++        CODEC_DEC_BUFFER *pCodecBuffer;
++
++        if (pOutbufOps->Get_Buffer(hMFCHandle, i, &pBuffer) != VIDEO_ERROR_NONE)
++            return OMX_ErrorInsufficientResources;
++        pCodecBuffer = (CODEC_DEC_BUFFER *)Exynos_OSAL_Malloc(sizeof(CODEC_DEC_BUFFER));
++        if (pCodecBuffer == NULL)
++            return OMX_ErrorInsufficientResources;
++        Exynos_OSAL_Memset(pCodecBuffer, 0, sizeof(CODEC_DEC_BUFFER));
++        for (j = 0; j < MFC_OUTPUT_BUFFER_PLANE; j++) {
++            pCodecBuffer->pVirAddr[j] = pBuffer->planes[j].addr;
++            pCodecBuffer->bufferSize[j] = pBuffer->planes[j].allocSize;
++        }
++        pVideoDec->pMFCDecOutputBuffer[i] = pCodecBuffer;
++    }
++
++    return OMX_ErrorNone;
++}
++
+ OMX_ERRORTYPE Exynos_Allocate_CodecBuffers(
+     OMX_COMPONENTTYPE   *pOMXComponent,
+     OMX_U32              nPortIndex,
+@@ -345,6 +381,30 @@ void Exynos_Wait_ProcessPause(EXYNOS_OMX_BASECOMPONENT *pExynosComponent, OMX_U3
+     return;
+ }
+ 
++/* snow: the source is the MFC's uncached buffer, where every read costs a trip
++ * to memory: take 32 bytes at a time, never single bytes. n is a multiple of 16. */
++static void snow_split_chroma(unsigned char *first, unsigned char *second,
++                              const unsigned char *src, unsigned int n)
++{
++    unsigned int i = 0;
++
++    for (; i + 32 <= n; i += 32) {
++        uint8x16x2_t pair = vld2q_u8(src + i);
++        vst1q_u8(first + i / 2, pair.val[0]);
++        vst1q_u8(second + i / 2, pair.val[1]);
++    }
++    if (i + 16 <= n) {
++        uint8x8x2_t pair = vld2_u8(src + i);
++        vst1_u8(first + i / 2, pair.val[0]);
++        vst1_u8(second + i / 2, pair.val[1]);
++        i += 16;
++    }
++    for (; i + 2 <= n; i += 2) {
++        first[i / 2] = src[i];
++        second[i / 2] = src[i + 1];
++    }
++}
++
+ OMX_BOOL Exynos_CSC_OutputData(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA *dstOutputData)
+ {
+     OMX_BOOL                   ret = OMX_FALSE;
+@@ -401,9 +461,44 @@ OMX_BOOL Exynos_CSC_OutputData(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA
+         } else if (exynosOutputPort->bStoreMetaData == OMX_TRUE) {
+             Exynos_OSAL_LockMetaData(pOutputBuf, width, height, exynosOutputPort->portDefinition.format.video.eColorFormat, &stride, planes);
+         }
+-        width = stride;
+         outputUseBuffer->dataLen = sizeof(void *);
+ 
++        /* snow: linear NV12 from the MFC into a YV12 window buffer */
++        if (exynosOutputPort->bIsANBEnabled == OMX_TRUE) {
++            OMX_U32 dstStride = 0, dstHeight = 0, cStride, rows, i;
++            unsigned char *y, *cr, *cb;
++
++            Exynos_OSAL_GetANBSize(pOutputBuf, &dstStride, &dstHeight);
++            cStride = ((dstStride / 2) + 15) & ~15;
++            rows = (height < dstHeight) ? height : dstHeight;
++            if (!snow_gsc_convert(&pVideoDec->snowGsc,
++                                  dstOutputData->buffer.multiPlaneBuffer.fd[0],
++                                  dstOutputData->buffer.multiPlaneBuffer.fd[1],
++                                  width, height,
++                                  Exynos_OSAL_GetANBFd(pOutputBuf), dstStride, dstHeight,
++                                  (width < dstStride) ? width : dstStride, rows)) {
++                Exynos_OSAL_UnlockANBHandle(pOutputBuf);
++                ret = OMX_TRUE;
++                goto EXIT;
++            }
++            y  = (unsigned char *)planes[0].addr;
++            cr = y + dstStride * dstHeight;
++            cb = cr + cStride * (dstHeight / 2);
++
++            for (i = 0; i < rows; i++)
++                memcpy(y + i * dstStride, (unsigned char *)pSrcBuf[0] + i * width,
++                       (width < dstStride) ? width : dstStride);
++            for (i = 0; i < rows / 2; i++)
++                snow_split_chroma(cb + i * cStride, cr + i * cStride,
++                                  (unsigned char *)pSrcBuf[1] + i * width,
++                                  (width < dstStride) ? width : dstStride);
++
++            Exynos_OSAL_UnlockANBHandle(pOutputBuf);
++            ret = OMX_TRUE;
++            goto EXIT;
++        }
++        width = stride;
++
+         if (csc_method == CSC_METHOD_SW) {
+             pYUVBuf[0]  = (unsigned char *)planes[0].addr;
+             pYUVBuf[1]  = (unsigned char *)planes[1].addr;
+@@ -1351,6 +1446,7 @@ OMX_ERRORTYPE Exynos_OMX_VideoDecodeComponentDeinit(OMX_IN OMX_HANDLETYPE hCompo
+     pVideoDec = (EXYNOS_OMX_VIDEODEC_COMPONENT *)pExynosComponent->hComponentHandle;
+ 
+     Exynos_OSAL_RefANB_Terminate(pVideoDec->hRefHandle);
++    snow_gsc_close(&pVideoDec->snowGsc);
+ 
+     Exynos_OSAL_Free(pVideoDec);
+     pExynosComponent->hComponentHandle = pVideoDec = NULL;
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.h b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.h
+index eba0167..af888c3 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.h
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_Vdec.h
+@@ -114,6 +114,7 @@ typedef struct _EXYNOS_OMX_VIDEODEC_COMPONENT
+     /* CSC handle */
+     OMX_PTR csc_handle;
+     OMX_U32 csc_set_format;
++    struct snow_gsc *snowGsc;
+ 
+     OMX_HANDLETYPE hRefHandle;
+ 
+@@ -151,6 +152,12 @@ OMX_ERRORTYPE Exynos_OMX_DstOutputBufferProcess(OMX_HANDLETYPE hComponent);
+ OMX_ERRORTYPE Exynos_OMX_VideoDecodeComponentInit(OMX_IN OMX_HANDLETYPE hComponent);
+ OMX_ERRORTYPE Exynos_OMX_VideoDecodeComponentDeinit(OMX_IN OMX_HANDLETYPE hComponent);
+ 
++OMX_ERRORTYPE Exynos_Map_CodecBuffers(
++    OMX_COMPONENTTYPE       *pOMXComponent,
++    OMX_U32                  nBufferCnt,
++    ExynosVideoDecBufferOps *pOutbufOps,
++    void                    *hMFCHandle);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_VdecControl.c b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_VdecControl.c
+index 7d4b56b..1f486b9 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_VdecControl.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/Exynos_OMX_VdecControl.c
+@@ -1081,7 +1081,7 @@ OMX_ERRORTYPE Exynos_OMX_VideoDecodeGetParameter(
+                 switch (index) {
+                 case supportFormat_0:
+                     portFormat->eCompressionFormat = OMX_VIDEO_CodingUnused;
+-                    portFormat->eColorFormat       = OMX_SEC_COLOR_FormatNV12Tiled;
++                    portFormat->eColorFormat       = OMX_COLOR_FormatYUV420Planar;
+                     portFormat->xFramerate         = portDefinition->format.video.xFramerate;
+                     break;
+                 default:
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/h264/Exynos_OMX_H264dec.c b/exynos_omx/openmax/exynos_omx/component/video/dec/h264/Exynos_OMX_H264dec.c
+index 102ee79..6f0e4d8 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/h264/Exynos_OMX_H264dec.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/h264/Exynos_OMX_H264dec.c
+@@ -930,7 +930,7 @@ OMX_ERRORTYPE H264CodecSrcSetup(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DAT
+ 
+     /* set output geometry */
+     Exynos_OSAL_Memset(&bufferConf, 0, sizeof(bufferConf));
+-    pH264Dec->hMFCH264Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12_TILED;
++    pH264Dec->hMFCH264Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12;
+     if (pOutbufOps->Set_Geometry(hMFCHandle, &bufferConf) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to set geometry for output buffer");
+         ret = OMX_ErrorInsufficientResources;
+@@ -1002,8 +1002,10 @@ OMX_ERRORTYPE H264CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+         goto EXIT;
+     }
+ 
+-    pOutbufOps->Set_Shareable(hMFCHandle);
+-    if (pOutbufOps->Setup(hMFCHandle, MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
++    if (!(pExynosOutputPort->bufferProcessType & BUFFER_COPY))
++        pOutbufOps->Set_Shareable(hMFCHandle);
++    if (pOutbufOps->Setup(hMFCHandle, (pExynosOutputPort->bufferProcessType & BUFFER_COPY) ?
++                          nOutbufs : MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to setup output buffer");
+         ret = OMX_ErrorInsufficientResources;
+         goto EXIT;
+@@ -1020,7 +1022,7 @@ OMX_ERRORTYPE H264CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+                         pH264Dec->hMFCH264Handle.codecOutbufConf.nFrameHeight >> 1);
+ 
+     if ((pExynosOutputPort->bufferProcessType & BUFFER_COPY) == BUFFER_COPY) {
+-        ret = Exynos_Allocate_CodecBuffers(pOMXComponent, OUTPUT_PORT_INDEX, nOutbufs, nAllocLen);
++        ret = Exynos_Map_CodecBuffers(pOMXComponent, nOutbufs, pOutbufOps, hMFCHandle);
+         if (ret != OMX_ErrorNone)
+             goto EXIT;
+ 
+@@ -2038,6 +2040,11 @@ OMX_ERRORTYPE Exynos_H264Dec_DstOut(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "timestamp %lld us (%.2f secs), indexTimestamp: %d, nFlags: 0x%x", pDstOutputData->timeStamp, pDstOutputData->timeStamp / 1E6, indexTimestamp, pDstOutputData->nFlags);
+     }
+ 
++    /* snow: the empty picture that ends a stream carries no input tag, so
++     * nothing else would tell the player the video is over */
++    if (displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED)
++        pDstOutputData->nFlags |= OMX_BUFFERFLAG_EOS;
++
+     if ((displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED) ||
+         ((pDstOutputData->nFlags & OMX_BUFFERFLAG_EOS) == OMX_BUFFERFLAG_EOS)) {
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "displayStatus:%d, nFlags0x%x", displayStatus, pDstOutputData->nFlags);
+@@ -2295,9 +2302,9 @@ OSCL_EXPORT_REF OMX_ERRORTYPE Exynos_OMX_ComponentInit(OMX_HANDLETYPE hComponent
+     pExynosPort->portDefinition.format.video.bFlagErrorConcealment = OMX_FALSE;
+     pExynosPort->portDefinition.format.video.eColorFormat = OMX_COLOR_FormatUnused;
+     pExynosPort->portDefinition.bEnabled = OMX_TRUE;
+-    pExynosPort->bufferProcessType = BUFFER_SHARE;
++    pExynosPort->bufferProcessType = BUFFER_COPY; /* snow: the MFC only takes its own DMA buffers */
+     if (bDRMPlayerMode == OMX_TRUE)
+-        pExynosPort->bufferProcessType = BUFFER_SHARE;
++        pExynosPort->bufferProcessType = BUFFER_COPY; /* snow: the MFC only takes its own DMA buffers */
+     pExynosPort->portWayType = WAY2_PORT;
+ 
+     /* Output port */
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/mpeg4/Exynos_OMX_Mpeg4dec.c b/exynos_omx/openmax/exynos_omx/component/video/dec/mpeg4/Exynos_OMX_Mpeg4dec.c
+index 607ad97..13e98b6 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/mpeg4/Exynos_OMX_Mpeg4dec.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/mpeg4/Exynos_OMX_Mpeg4dec.c
+@@ -1033,7 +1033,7 @@ OMX_ERRORTYPE Mpeg4CodecSrcSetup(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DA
+ 
+     /* set output geometry */
+     Exynos_OSAL_Memset(&bufferConf, 0, sizeof(bufferConf));
+-    pMpeg4Dec->hMFCMpeg4Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12_TILED;
++    pMpeg4Dec->hMFCMpeg4Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12;
+     if (pOutbufOps->Set_Geometry(hMFCHandle, &bufferConf) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to set geometry for output buffer");
+         ret = OMX_ErrorInsufficientResources;
+@@ -1106,8 +1106,10 @@ OMX_ERRORTYPE Mpeg4CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+         goto EXIT;
+     }
+ 
+-    pOutbufOps->Set_Shareable(hMFCHandle);
+-    if (pOutbufOps->Setup(hMFCHandle, MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
++    if (!(pExynosOutputPort->bufferProcessType & BUFFER_COPY))
++        pOutbufOps->Set_Shareable(hMFCHandle);
++    if (pOutbufOps->Setup(hMFCHandle, (pExynosOutputPort->bufferProcessType & BUFFER_COPY) ?
++                          nOutbufs : MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to setup output buffer");
+         ret = OMX_ErrorInsufficientResources;
+         goto EXIT;
+@@ -1124,7 +1126,7 @@ OMX_ERRORTYPE Mpeg4CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+                         pMpeg4Dec->hMFCMpeg4Handle.codecOutbufConf.nFrameHeight >> 1);
+ 
+     if ((pExynosOutputPort->bufferProcessType & BUFFER_COPY) == BUFFER_COPY) {
+-        ret = Exynos_Allocate_CodecBuffers(pOMXComponent, OUTPUT_PORT_INDEX, nOutbufs, nAllocLen);
++        ret = Exynos_Map_CodecBuffers(pOMXComponent, nOutbufs, pOutbufOps, hMFCHandle);
+         if (ret != OMX_ErrorNone)
+             goto EXIT;
+ 
+@@ -2197,6 +2199,11 @@ OMX_ERRORTYPE Exynos_Mpeg4Dec_DstOut(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OM
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "timestamp %lld us (%.2f secs), indexTimestamp: %d, nFlags: 0x%x", pDstOutputData->timeStamp, pDstOutputData->timeStamp / 1E6, indexTimestamp, pDstOutputData->nFlags);
+     }
+ 
++    /* snow: the empty picture that ends a stream carries no input tag, so
++     * nothing else would tell the player the video is over */
++    if (displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED)
++        pDstOutputData->nFlags |= OMX_BUFFERFLAG_EOS;
++
+     if ((displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED) ||
+         ((pDstOutputData->nFlags & OMX_BUFFERFLAG_EOS) == OMX_BUFFERFLAG_EOS)) {
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "displayStatus:%d, nFlags0x%x", displayStatus, pDstOutputData->nFlags);
+@@ -2461,7 +2468,7 @@ OSCL_EXPORT_REF OMX_ERRORTYPE Exynos_OMX_ComponentInit(OMX_HANDLETYPE hComponent
+     pExynosPort->portDefinition.format.video.bFlagErrorConcealment = OMX_FALSE;
+     pExynosPort->portDefinition.format.video.eColorFormat = OMX_COLOR_FormatUnused;
+     pExynosPort->portDefinition.bEnabled = OMX_TRUE;
+-    pExynosPort->bufferProcessType = BUFFER_SHARE;
++    pExynosPort->bufferProcessType = BUFFER_COPY; /* snow: the MFC only takes its own DMA buffers */
+     pExynosPort->portWayType = WAY2_PORT;
+ 
+     /* Output port */
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.c b/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.c
+new file mode 100644
+index 0000000..7743f38
+--- /dev/null
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.c
+@@ -0,0 +1,217 @@
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++#include <sys/ioctl.h>
++#include <linux/videodev2.h>
++
++#define LOG_TAG "snow_gsc"
++#include <utils/Log.h>
++
++#include "snow_gsc.h"
++
++#define SLOTS 32
++
++struct snow_gsc {
++    int fd;
++    int broken;
++    unsigned int geometry[6];
++    int srcFd[SLOTS], dstFd[SLOTS];
++    int srcNext, dstNext;
++};
++
++/* a buffer keeps its slot, so the driver can keep it mapped */
++static int slot(int *fds, int *next, int fd)
++{
++    int i;
++
++    for (i = 0; i < SLOTS; i++)
++        if (fds[i] == fd)
++            return i;
++    i = *next;
++    *next = (i + 1) % SLOTS;
++    fds[i] = fd;
++    return i;
++}
++
++static int open_m2m(void)
++{
++    char name[32];
++    int i, fd;
++
++    for (i = 0; i < 64; i++) {
++        struct v4l2_capability cap;
++
++        snprintf(name, sizeof(name), "/dev/video%d", i);
++        fd = open(name, O_RDWR | O_CLOEXEC);
++        if (fd < 0)
++            continue;
++        memset(&cap, 0, sizeof(cap));
++        if (!ioctl(fd, VIDIOC_QUERYCAP, &cap) &&
++                strstr((const char *)cap.driver, "gsc") &&
++                (cap.capabilities & V4L2_CAP_VIDEO_OUTPUT_MPLANE) &&
++                (cap.capabilities & V4L2_CAP_VIDEO_CAPTURE_MPLANE))
++            return fd;
++        close(fd);
++    }
++    return -1;
++}
++
++static int set_side(int fd, unsigned int type, unsigned int format, unsigned int planes,
++                    unsigned int w, unsigned int h, unsigned int cropW, unsigned int cropH)
++{
++    struct v4l2_format f;
++    struct v4l2_crop crop;
++    struct v4l2_requestbuffers req;
++
++    memset(&f, 0, sizeof(f));
++    f.type = type;
++    f.fmt.pix_mp.width = w;
++    f.fmt.pix_mp.height = h;
++    f.fmt.pix_mp.pixelformat = format;
++    f.fmt.pix_mp.field = V4L2_FIELD_NONE;
++    f.fmt.pix_mp.num_planes = planes;
++    if (ioctl(fd, VIDIOC_S_FMT, &f))
++        return -1;
++    /* the driver rounds sizes it cannot do, which would move the planes */
++    if (f.fmt.pix_mp.width != w || f.fmt.pix_mp.height != h) {
++        errno = ERANGE;
++        return -1;
++    }
++
++    memset(&crop, 0, sizeof(crop));
++    crop.type = type;
++    crop.c.width = cropW;
++    crop.c.height = cropH;
++    if (ioctl(fd, VIDIOC_S_CROP, &crop))
++        return -1;
++
++    memset(&req, 0, sizeof(req));
++    req.type = type;
++    req.memory = V4L2_MEMORY_DMABUF;
++    req.count = SLOTS;
++    return ioctl(fd, VIDIOC_REQBUFS, &req);
++}
++
++static int configure(struct snow_gsc *g, const unsigned int *geo)
++{
++    int src = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
++    int dst = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
++
++    if (g->fd >= 0)
++        close(g->fd); /* frees the queues */
++    memset(g->srcFd, -1, sizeof(g->srcFd));
++    memset(g->dstFd, -1, sizeof(g->dstFd));
++    g->srcNext = g->dstNext = 0;
++    g->fd = open_m2m();
++    if (g->fd < 0)
++        return -1;
++    if (set_side(g->fd, src, V4L2_PIX_FMT_NV12M, 2, geo[0], geo[1], geo[4], geo[5]) ||
++            set_side(g->fd, dst, V4L2_PIX_FMT_YVU420, 1, geo[2], geo[3], geo[4], geo[5]) ||
++            ioctl(g->fd, VIDIOC_STREAMON, &src) ||
++            ioctl(g->fd, VIDIOC_STREAMON, &dst))
++        return -1;
++    ALOGI("converting %ux%u on the G-Scaler", geo[4], geo[5]);
++    return 0;
++}
++
++static int queue(int fd, unsigned int type, int index, int fd0, int fd1,
++                 unsigned int size0, unsigned int size1)
++{
++    struct v4l2_plane planes[2];
++    struct v4l2_buffer buf;
++
++    memset(planes, 0, sizeof(planes));
++    memset(&buf, 0, sizeof(buf));
++    buf.type = type;
++    buf.memory = V4L2_MEMORY_DMABUF;
++    buf.index = index;
++    buf.m.planes = planes;
++    buf.length = (fd1 >= 0) ? 2 : 1;
++    planes[0].m.fd = fd0;
++    planes[0].bytesused = size0;
++    planes[1].m.fd = fd1;
++    planes[1].bytesused = size1;
++    return ioctl(fd, VIDIOC_QBUF, &buf);
++}
++
++static int dequeue(int fd, unsigned int type)
++{
++    struct v4l2_plane planes[2];
++    struct v4l2_buffer buf;
++
++    memset(planes, 0, sizeof(planes));
++    memset(&buf, 0, sizeof(buf));
++    buf.type = type;
++    buf.memory = V4L2_MEMORY_DMABUF;
++    buf.m.planes = planes;
++    buf.length = 2;
++    if (ioctl(fd, VIDIOC_DQBUF, &buf))
++        return -1;
++    return (buf.flags & V4L2_BUF_FLAG_ERROR) ? -1 : 0;
++}
++
++int snow_gsc_convert(struct snow_gsc **state, int yFd, int uvFd,
++                     unsigned int stride, unsigned int height,
++                     int dstFd, unsigned int dstStride, unsigned int dstHeight,
++                     unsigned int width, unsigned int rows)
++{
++    const unsigned int geo[6] = { stride, height, dstStride, dstHeight, width & ~1u, rows & ~1u };
++    struct snow_gsc *g = *state;
++    struct pollfd wait;
++    int si, di;
++
++    if (!g) {
++        g = calloc(1, sizeof(*g));
++        if (!g)
++            return -1;
++        g->fd = -1;
++        *state = g;
++    }
++    /* the window buffer pads each chroma line to 16, the G-Scaler does not */
++    if (yFd <= 0 || uvFd <= 0 || dstFd <= 0 || (dstStride % 32) || (dstHeight % 16))
++        return -1;
++    if (memcmp(g->geometry, geo, sizeof(geo))) {
++        memcpy(g->geometry, geo, sizeof(geo));
++        g->broken = configure(g, geo);
++        if (g->broken)
++            ALOGE("no G-Scaler for %ux%u (%s), copying by CPU", width, rows, strerror(errno));
++    }
++    if (g->broken)
++        return -1;
++
++    si = slot(g->srcFd, &g->srcNext, yFd);
++    di = slot(g->dstFd, &g->dstNext, dstFd);
++    if (queue(g->fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, si, yFd, uvFd,
++              stride * height, stride * height / 2) ||
++            queue(g->fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, di, dstFd, -1,
++                  dstStride * dstHeight * 3 / 2, 0))
++        goto fail;
++    wait.fd = g->fd;
++    wait.events = POLLIN;
++    if (poll(&wait, 1, 200) <= 0 ||
++            dequeue(g->fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) ||
++            dequeue(g->fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE))
++        goto fail;
++    return 0;
++
++fail:
++    ALOGE("G-Scaler failed (%s), copying by CPU from now on", strerror(errno));
++    g->broken = 1;
++    close(g->fd);
++    g->fd = -1;
++    return -1;
++}
++
++void snow_gsc_close(struct snow_gsc **state)
++{
++    if (*state) {
++        if ((*state)->fd >= 0)
++            close((*state)->fd);
++        free(*state);
++        *state = NULL;
++    }
++}
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.h b/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.h
+new file mode 100644
+index 0000000..1a625f2
+--- /dev/null
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/snow_gsc.h
+@@ -0,0 +1,18 @@
++/* snow: decoded pictures to window buffers on the G-Scaler instead of the CPU */
++#ifndef SNOW_GSC_H
++#define SNOW_GSC_H
++
++struct snow_gsc;
++
++/*
++ * NV12M (two dma-bufs, stride x height) to a YV12 window buffer (one dma-buf,
++ * dstStride x dstHeight), no scaling, the top left width x height pixels.
++ * Returns 0 when done; otherwise the caller copies by CPU.
++ */
++int snow_gsc_convert(struct snow_gsc **state, int yFd, int uvFd,
++                     unsigned int stride, unsigned int height,
++                     int dstFd, unsigned int dstStride, unsigned int dstHeight,
++                     unsigned int width, unsigned int rows);
++void snow_gsc_close(struct snow_gsc **state);
++
++#endif
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/dec/vp8/Exynos_OMX_Vp8dec.c b/exynos_omx/openmax/exynos_omx/component/video/dec/vp8/Exynos_OMX_Vp8dec.c
+index 8c934c8..be5e303 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/dec/vp8/Exynos_OMX_Vp8dec.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/dec/vp8/Exynos_OMX_Vp8dec.c
+@@ -844,7 +844,7 @@ OMX_ERRORTYPE VP8CodecSrcSetup(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA
+ 
+     /* set output geometry */
+     Exynos_OSAL_Memset(&bufferConf, 0, sizeof(bufferConf));
+-    pVp8Dec->hMFCVp8Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12_TILED;
++    pVp8Dec->hMFCVp8Handle.MFCOutputColorType = bufferConf.eColorFormat = VIDEO_COLORFORMAT_NV12;
+     if (pOutbufOps->Set_Geometry(hMFCHandle, &bufferConf) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to set geometry for output buffer");
+         ret = OMX_ErrorInsufficientResources;
+@@ -916,8 +916,10 @@ OMX_ERRORTYPE VP8CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+         goto EXIT;
+     }
+ 
+-    pOutbufOps->Set_Shareable(hMFCHandle);
+-    if (pOutbufOps->Setup(hMFCHandle, MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
++    if (!(pExynosOutputPort->bufferProcessType & BUFFER_COPY))
++        pOutbufOps->Set_Shareable(hMFCHandle);
++    if (pOutbufOps->Setup(hMFCHandle, (pExynosOutputPort->bufferProcessType & BUFFER_COPY) ?
++                          nOutbufs : MAX_OUTPUTBUFFER_NUM_DYNAMIC) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to setup output buffer");
+         ret = OMX_ErrorInsufficientResources;
+         goto EXIT;
+@@ -934,7 +936,7 @@ OMX_ERRORTYPE VP8CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent)
+                         pVp8Dec->hMFCVp8Handle.codecOutbufConf.nFrameHeight >> 1);
+ 
+     if ((pExynosOutputPort->bufferProcessType & BUFFER_COPY) == BUFFER_COPY) {
+-        ret = Exynos_Allocate_CodecBuffers(pOMXComponent, OUTPUT_PORT_INDEX, nOutbufs, nAllocLen);
++        ret = Exynos_Map_CodecBuffers(pOMXComponent, nOutbufs, pOutbufOps, hMFCHandle);
+         if (ret != OMX_ErrorNone)
+             goto EXIT;
+         for (i = 0; i < nOutbufs; i++) {
+@@ -1788,6 +1790,11 @@ OMX_ERRORTYPE Exynos_VP8Dec_DstOut(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "timestamp %lld us (%.2f secs), indexTimestamp: %d, nFlags: 0x%x", pDstOutputData->timeStamp, pDstOutputData->timeStamp / 1E6, indexTimestamp, pDstOutputData->nFlags);
+     }
+ 
++    /* snow: the empty picture that ends a stream carries no input tag, so
++     * nothing else would tell the player the video is over */
++    if (displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED)
++        pDstOutputData->nFlags |= OMX_BUFFERFLAG_EOS;
++
+     if ((displayStatus == VIDEO_FRAME_STATUS_DECODING_FINISHED) ||
+         ((pDstOutputData->nFlags & OMX_BUFFERFLAG_EOS) == OMX_BUFFERFLAG_EOS)) {
+         Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "displayStatus:%d, nFlags0x%x", displayStatus, pDstOutputData->nFlags);
+@@ -2039,7 +2046,7 @@ OSCL_EXPORT_REF OMX_ERRORTYPE Exynos_OMX_ComponentInit(
+     pExynosPort->portDefinition.format.video.bFlagErrorConcealment = OMX_FALSE;
+     pExynosPort->portDefinition.format.video.eColorFormat = OMX_COLOR_FormatUnused;
+     pExynosPort->portDefinition.bEnabled = OMX_TRUE;
+-    pExynosPort->bufferProcessType = BUFFER_SHARE;
++    pExynosPort->bufferProcessType = BUFFER_COPY; /* snow: the MFC only takes its own DMA buffers */
+     pExynosPort->portWayType = WAY2_PORT;
+ 
+     /* Output port */
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/enc/Exynos_OMX_Venc.c b/exynos_omx/openmax/exynos_omx/component/video/enc/Exynos_OMX_Venc.c
+index 8a443db..6d15d18 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/enc/Exynos_OMX_Venc.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/enc/Exynos_OMX_Venc.c
+@@ -25,6 +25,8 @@
+  *   2012.02.20 : Create
+  */
+ 
++#include <arm_neon.h>
++#include <system/graphics.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -270,6 +272,43 @@ void Exynos_Wait_ProcessPause(EXYNOS_OMX_BASECOMPONENT *pExynosComponent, OMX_U3
+     return;
+ }
+ 
++/* snow: there is no hardware converter here, and libcsc cannot take RGB in
++ * software. Screen recording hands over RGBA pictures; make NV12 of them
++ * (BT.601, limited range), 8 pixels at a time. */
++static void snow_rgb_to_nv12(const unsigned char *rgb, unsigned int rgbStride,
++                             unsigned char *y, unsigned char *uv, unsigned int stride,
++                             unsigned int w, unsigned int h, int bgr)
++{
++    unsigned int row, col;
++
++    for (row = 0; row < h; row++) {
++        for (col = 0; col < w; col += 8) {
++            unsigned int x = (col + 8 <= w) ? col : w - 8;
++            uint8x8x4_t p = vld4_u8(rgb + row * rgbStride + x * 4);
++            uint8x8_t r = p.val[bgr ? 2 : 0], g = p.val[1], b = p.val[bgr ? 0 : 2];
++            uint16x8_t l = vmull_u8(r, vdup_n_u8(66));
++
++            l = vmlal_u8(l, g, vdup_n_u8(129));
++            l = vmlal_u8(l, b, vdup_n_u8(25));
++            vst1_u8(y + row * stride + x, vadd_u8(vrshrn_n_u16(l, 8), vdup_n_u8(16)));
++
++            if (!(row & 1)) {
++                /* one colour sample for every other pixel */
++                int16x4_t rs = vreinterpret_s16_u16(vget_low_u16(vmovl_u8(vuzp_u8(r, r).val[0])));
++                int16x4_t gs = vreinterpret_s16_u16(vget_low_u16(vmovl_u8(vuzp_u8(g, g).val[0])));
++                int16x4_t bs = vreinterpret_s16_u16(vget_low_u16(vmovl_u8(vuzp_u8(b, b).val[0])));
++                int16x4_t u = vmla_n_s16(vmla_n_s16(vmul_n_s16(rs, -38), gs, -74), bs, 112);
++                int16x4_t v = vmla_n_s16(vmla_n_s16(vmul_n_s16(rs, 112), gs, -94), bs, -18);
++                int16x4x2_t pair = vzip_s16(u, v);
++                int16x8_t both = vcombine_s16(pair.val[0], pair.val[1]);
++
++                both = vaddq_s16(vrshrq_n_s16(both, 8), vdupq_n_s16(128));
++                vst1_u8(uv + (row / 2) * stride + x, vqmovun_s16(both));
++            }
++        }
++    }
++}
++
+ OMX_BOOL Exynos_CSC_InputData(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA *srcInputData)
+ {
+     OMX_BOOL                       ret = OMX_FALSE;
+@@ -325,6 +364,24 @@ OMX_BOOL Exynos_CSC_InputData(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA
+             OMX_U32 stride;
+             int i;
+ 
++            int halFormat = Exynos_OSAL_GetANBHalFormat(ppBuf[0]);
++
++            if ((halFormat == HAL_PIXEL_FORMAT_RGBA_8888 ||
++                 halFormat == HAL_PIXEL_FORMAT_RGBX_8888 ||
++                 halFormat == HAL_PIXEL_FORMAT_BGRA_8888) && nFrameWidth >= 8) {
++                if (Exynos_OSAL_LockANBHandle((OMX_U32)ppBuf[0], nFrameWidth, nFrameHeight,
++                        OMX_COLOR_FormatAndroidOpaque, &stride, planes) != OMX_ErrorNone)
++                    goto EXIT;
++                snow_rgb_to_nv12((const unsigned char *)planes[0].addr, stride * 4,
++                                 (unsigned char *)pDstBuf[0], (unsigned char *)pDstBuf[1],
++                                 ALIGN_TO_16B(nFrameWidth), nFrameWidth, nFrameHeight,
++                                 halFormat == HAL_PIXEL_FORMAT_BGRA_8888);
++                Exynos_OSAL_UnlockANBHandle((OMX_U32)ppBuf[0]);
++                ret = OMX_TRUE;
++                goto EXIT;
++            }
++            Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "no converter for picture format 0x%x", halFormat);
++
+             csc_src_color_format = omx_2_hal_pixel_format((unsigned int)Exynos_OSAL_GetANBColorFormat(ppBuf[0]));
+             Exynos_OSAL_LockANBHandle((OMX_U32)ppBuf[0], nFrameWidth, nFrameHeight, OMX_COLOR_FormatAndroidOpaque, &stride, planes);
+ 
+diff --git a/exynos_omx/openmax/exynos_omx/component/video/enc/h264/Exynos_OMX_H264enc.c b/exynos_omx/openmax/exynos_omx/component/video/enc/h264/Exynos_OMX_H264enc.c
+index 518ed7c..bb12440 100644
+--- a/exynos_omx/openmax/exynos_omx/component/video/enc/h264/Exynos_OMX_H264enc.c
++++ b/exynos_omx/openmax/exynos_omx/component/video/enc/h264/Exynos_OMX_H264enc.c
+@@ -813,6 +813,8 @@ EXIT:
+     return ret;
+ }
+ 
++OMX_ERRORTYPE H264CodecDstSetup(OMX_COMPONENTTYPE *pOMXComponent);
++
+ OMX_ERRORTYPE H264CodecSrcSetup(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DATA *pSrcInputData)
+ {
+     OMX_ERRORTYPE                  ret = OMX_ErrorNone;
+@@ -898,6 +900,14 @@ OMX_ERRORTYPE H264CodecSrcSetup(OMX_COMPONENTTYPE *pOMXComponent, EXYNOS_OMX_DAT
+         }
+     }
+ 
++    /* snow: the mainline MFC takes input buffers only once the output side
++     * runs and has produced the stream header, so set that up first */
++    if (pH264Enc->hMFCH264Handle.bConfiguredMFCDst == OMX_FALSE) {
++        ret = H264CodecDstSetup(pOMXComponent);
++        if (ret != OMX_ErrorNone)
++            goto EXIT;
++    }
++
+     /* setup input buffer */
+     if (pInbufOps->Setup(hMFCHandle, inputBufferNumber) != VIDEO_ERROR_NONE) {
+         Exynos_OSAL_Log(EXYNOS_LOG_ERROR, "Failed to setup input buffer");
+diff --git a/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.cpp b/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.cpp
+index b128aaf..78ad105 100644
+--- a/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.cpp
++++ b/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.cpp
+@@ -166,6 +166,24 @@ EXIT:
+     return ret;
+ }
+ 
++int Exynos_OSAL_GetANBHalFormat(OMX_IN OMX_PTR handle)
++{
++    return ((private_handle_t *) handle)->format;
++}
++
++void Exynos_OSAL_GetANBSize(OMX_IN OMX_PTR handle, OMX_OUT OMX_U32 *pStride, OMX_OUT OMX_U32 *pHeight)
++{
++    private_handle_t *priv_hnd = (private_handle_t *) handle;
++
++    *pStride = priv_hnd->stride;
++    *pHeight = priv_hnd->height;
++}
++
++int Exynos_OSAL_GetANBFd(OMX_IN OMX_PTR handle)
++{
++    return ((private_handle_t *) handle)->fd;
++}
++
+ OMX_U32 Exynos_OSAL_GetANBStride(OMX_IN OMX_U32 handle)
+ {
+     FunctionIn();
+@@ -692,7 +710,7 @@ OMX_ERRORTYPE Exynos_OSAL_SetANBParameter(
+             pExynosPort->bIsANBEnabled = pANBParams->enable;
+         if ((portIndex == OUTPUT_PORT_INDEX) &&
+             (pExynosPort->bIsANBEnabled == OMX_TRUE) &&
+-            ((pExynosPort->bufferProcessType & BUFFER_ANBSHARE) == BUFFER_ANBSHARE)) {
++            ((pExynosPort->bufferProcessType & BUFFER_ANBSHARE) == BUFFER_ANBSHARE) && ((pExynosPort->bufferProcessType & BUFFER_COPY) != BUFFER_COPY)) {
+             pExynosPort->bufferProcessType = BUFFER_SHARE;
+             pExynosPort->portDefinition.format.video.eColorFormat = (OMX_COLOR_FORMATTYPE)OMX_SEC_COLOR_FormatNV12Tiled;
+             Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "OMX_IndexParamEnableAndroidBuffers & bufferProcessType change to BUFFER_SHARE");
+@@ -784,6 +802,13 @@ OMX_ERRORTYPE Exynos_OSAL_SetANBParameter(
+             goto EXIT;
+         }
+ 
++        /* snow: decoded frames are copied, so plain native buffers only */
++        if ((pExynosComponent->codecType == HW_VIDEO_DEC_CODEC) &&
++            (portIndex == OUTPUT_PORT_INDEX) && pANBParams->bStoreMetaData) {
++            ret = OMX_ErrorUnsupportedIndex;
++            goto EXIT;
++        }
++
+         pExynosPort->bStoreMetaData = pANBParams->bStoreMetaData;
+         if (pExynosComponent->codecType == HW_VIDEO_ENC_CODEC) {
+             EXYNOS_OMX_VIDEOENC_COMPONENT *pVideoEnc = (EXYNOS_OMX_VIDEOENC_COMPONENT *)pExynosComponent->hComponentHandle;;
+@@ -791,7 +816,7 @@ OMX_ERRORTYPE Exynos_OSAL_SetANBParameter(
+             EXYNOS_OMX_VIDEODEC_COMPONENT *pVideoDec = (EXYNOS_OMX_VIDEODEC_COMPONENT *)pExynosComponent->hComponentHandle;;
+             if ((portIndex == OUTPUT_PORT_INDEX) &&
+                 (pExynosPort->bStoreMetaData == OMX_TRUE) &&
+-                ((pExynosPort->bufferProcessType & BUFFER_ANBSHARE) == BUFFER_ANBSHARE)) {
++                ((pExynosPort->bufferProcessType & BUFFER_ANBSHARE) == BUFFER_ANBSHARE) && ((pExynosPort->bufferProcessType & BUFFER_COPY) != BUFFER_COPY)) {
+                 pExynosPort->bufferProcessType = BUFFER_SHARE;
+                 pExynosPort->portDefinition.format.video.eColorFormat = (OMX_COLOR_FORMATTYPE)OMX_SEC_COLOR_FormatNV12Tiled;
+                 Exynos_OSAL_Log(EXYNOS_LOG_TRACE, "OMX_IndexParamStoreMetaDataBuffer & bufferProcessType change to BUFFER_SHARE");
+@@ -935,7 +960,7 @@ unsigned int Exynos_OSAL_OMX2HalPixelFormat(
+         hal_format = HAL_PIXEL_FORMAT_YCbCr_422_I;
+         break;
+     case OMX_COLOR_FormatYUV420Planar:
+-        hal_format = HAL_PIXEL_FORMAT_YCbCr_420_P;
++        hal_format = HAL_PIXEL_FORMAT_YV12;
+         break;
+     case OMX_COLOR_FormatYUV420SemiPlanar:
+         hal_format = HAL_PIXEL_FORMAT_YCbCr_420_SP;
+diff --git a/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.h b/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.h
+index 424579f..1d6fd2c 100644
+--- a/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.h
++++ b/exynos_omx/openmax/exynos_omx/osal/Exynos_OSAL_Android.h
+@@ -94,6 +94,10 @@ OMX_ERRORTYPE Exynos_OSAL_SetPrependSPSPPSToIDR(OMX_PTR pComponentParameterStruc
+                                                 OMX_PTR pbPrependSpsPpsToIdr);
+ OMX_COLOR_FORMATTYPE Exynos_OSAL_Hal2OMXPixelFormat(unsigned int hal_format);
+ 
++int Exynos_OSAL_GetANBHalFormat(OMX_IN OMX_PTR handle);
++int Exynos_OSAL_GetANBFd(OMX_IN OMX_PTR handle);
++void Exynos_OSAL_GetANBSize(OMX_IN OMX_PTR handle, OMX_OUT OMX_U32 *pStride, OMX_OUT OMX_U32 *pHeight);
++
+ unsigned int Exynos_OSAL_OMX2HalPixelFormat(OMX_COLOR_FORMATTYPE omx_format);
+ 
+ #ifdef __cplusplus
+-- 
+2.34.1
+
