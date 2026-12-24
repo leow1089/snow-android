@@ -21,11 +21,18 @@ Android 8 `RenderProcessGoneDetail` stub, removal of the debug logger by default
 were built but the very last build had not been fully re-tested when this was
 written.
 
+## Ready-made image
+
+A prebuilt USB image without Google apps is offered as a release download (see
+the Releases page, when there is one). Notes for it are in `RELEASE_NOTES.md`.
+
 ## What is not here
 
 - Google apps (Open GApps) and the third-party launchers: not ours to
-  redistribute. `device/samsung/snow/gapps/` has only the makefiles that expect
-  the files to be placed next to them.
+  redistribute. Without them the build is a plain Lineage-style build with no
+  Google apps. `device/samsung/snow/gapps/` has only the makefiles; if you put
+  the Open GApps files next to them (names in `gapps/Android.mk`) they are
+  included, unless a file called `gapps/DISABLE` exists.
 - Built images and firmware blobs.
 - The LineageOS 14.1 sources themselves. Use `repo` as usual and apply the patches.
 

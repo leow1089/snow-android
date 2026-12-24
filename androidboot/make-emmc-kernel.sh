@@ -4,12 +4,23 @@
 set -euo pipefail
 cd "$HOME/android-snow/androidboot"
 P=../lineage-14.1/out/target/product/snow
-O=$HOME/android-snow/kernel/out-snow-android
 T=$HOME/android-snow/lineage-14.1/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/bin
 K=/usr/share/vboot/devkeys
+# The kernel is built from a copy under /tmp, so that the build folder's path
+# (it holds a user name) does not end up inside the kernel image.
+N=/tmp/snow-kernel
+O=$N/out
 build() {
+	export KBUILD_BUILD_USER=snow KBUILD_BUILD_HOST=snow
+	mkdir -p $N/src $N/out $N/firmware
+	rsync -a --delete --exclude=.git ../kernel/chromeos-3.8-snow-android/ $N/src/
+	rsync -a --delete ../firmware/ $N/firmware/
+	cp ramdisk.cpio $N/ramdisk.cpio
+	[ -f $O/.config ] || cp ../kernel/out-snow-android/.config $O/.config
+	sed -i -e "s#^CONFIG_INITRAMFS_SOURCE=.*#CONFIG_INITRAMFS_SOURCE=\"$N/ramdisk.cpio\"#" \
+		-e "s#^CONFIG_EXTRA_FIRMWARE_DIR=.*#CONFIG_EXTRA_FIRMWARE_DIR=\"$N/firmware\"#" $O/.config
 	rm -f $O/usr/initramfs_data.cpio*
-	(cd ../kernel/chromeos-3.8-snow-android && make O=$O ARCH=arm CROSS_COMPILE="ccache $T/arm-linux-androidkernel-" \
+	(cd $N/src && make O=$O ARCH=arm CROSS_COMPILE="ccache $T/arm-linux-androidkernel-" \
 		HOSTCC="gcc -fcommon" -j8 zImage > ~/android-snow/logs/kernel-emmc.log 2>&1)
 }
 gunzip -c $P/ramdisk.img > ramdisk-usb.cpio

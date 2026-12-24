@@ -50,8 +50,7 @@ PRODUCT_COPY_FILES += \
     device/samsung/snow/gapps/lib/PrebuiltGmsCore/libsslwrapper_jni.so:system/priv-app/PrebuiltGmsCore/lib/arm/libsslwrapper_jni.so \
     device/samsung/snow/gapps/lib/PrebuiltGmsCore/libtensorflowlite_jni.so:system/priv-app/PrebuiltGmsCore/lib/arm/libtensorflowlite_jni.so \
     device/samsung/snow/gapps/lib/PrebuiltGmsCore/libvcdiffjni.so:system/priv-app/PrebuiltGmsCore/lib/arm/libvcdiffjni.so \
-    device/samsung/snow/gapps/lib/PrebuiltGmsCore/libwearable-selector.so:system/priv-app/PrebuiltGmsCore/lib/arm/libwearable-selector.so \
-    frameworks/native/data/etc/android.software.freeform_window_management.xml:system/etc/permissions/android.software.freeform_window_management.xml
+    device/samsung/snow/gapps/lib/PrebuiltGmsCore/libwearable-selector.so:system/priv-app/PrebuiltGmsCore/lib/arm/libwearable-selector.so
 
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.com.google.clientidbase=android-google

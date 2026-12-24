@@ -5,7 +5,8 @@ cd "$HOME/android-snow/androidboot"
 O=$HOME/android-snow/kernel/out-snow-android/arch/arm/boot
 P=$HOME/android-snow/lineage-14.1/out/target/product/snow
 S=$HOME/android-snow/lineage-14.1/out/host/linux-x86/bin/simg2img
-cp "$O/zImage" "$O"/dts/exynos5250-snow-rev[45].dtb .
+cp /tmp/snow-kernel/out/arch/arm/boot/zImage .
+cp "$O"/dts/exynos5250-snow-rev[45].dtb .
 sed 's/snow boot test/snow android/' ../boottest/snow.its > snow.its
 mkimage -f snow.its snow.fit >/dev/null
 echo "console=tty1 loglevel=1 quiet vt.global_cursor_default=0 panic=5 rootwait androidboot.hardware=snow androidboot.selinux=permissive" > cmdline

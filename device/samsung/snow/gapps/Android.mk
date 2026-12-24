@@ -2,6 +2,9 @@
 # The APKs are not ours and are not committed.
 LOCAL_PATH := $(call my-dir)
 
+ifneq ($(wildcard $(LOCAL_PATH)/Phonesky.apk),)
+ifeq ($(wildcard $(LOCAL_PATH)/DISABLE),)
+
 include $(CLEAR_VARS)
 LOCAL_MODULE := ConfigUpdater
 LOCAL_MODULE_CLASS := APPS
@@ -120,3 +123,6 @@ LOCAL_SRC_FILES := GoogleCalendarSyncAdapter.apk
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_DEX_PREOPT := false
 include $(BUILD_PREBUILT)
+
+endif
+endif

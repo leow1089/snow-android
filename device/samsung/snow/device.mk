@@ -103,8 +103,18 @@ PRODUCT_COPY_FILES += \
 # root for the Terminal app, to run snow-install there
 PRODUCT_PACKAGES += su
 
+# Windows that can be moved and resized (Smart Dock and Taskbar use this).
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.software.freeform_window_management.xml:system/etc/permissions/android.software.freeform_window_management.xml
+
 PRODUCT_PACKAGES += \
     SnowInstaller \
     snow-installd
 
+# Google apps: only if the files were put in gapps/ (see the README) and
+# gapps/DISABLE does not exist. Without them this is a build with no Google apps.
+ifneq ($(wildcard device/samsung/snow/gapps/Phonesky.apk),)
+ifeq ($(wildcard device/samsung/snow/gapps/DISABLE),)
 $(call inherit-product, device/samsung/snow/gapps/gapps.mk)
+endif
+endif

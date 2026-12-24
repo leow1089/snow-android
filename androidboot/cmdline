@@ -1,1 +1,1 @@
-console=tty1 loglevel=1 quiet fbcon=map:1 vt.global_cursor_default=0 panic=5 rootwait androidboot.hardware=snow androidboot.selinux=permissive
+console=tty1 loglevel=1 quiet vt.global_cursor_default=0 panic=5 rootwait androidboot.hardware=snow androidboot.selinux=permissive
