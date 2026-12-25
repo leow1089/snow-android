@@ -21,7 +21,6 @@ install it.
 - HDMI output, with sound, and settings for its size and resolution
 - Video playback and recording, and a USB webcam
 - Sleep and wake, battery and charging
-- Windows you can move and resize
 
 ## Please read before installing
 

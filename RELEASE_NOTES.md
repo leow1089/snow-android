@@ -43,7 +43,6 @@ To check the download is not damaged: `sha256sum -c SHA256SUMS`.
 
 Screen, keyboard and trackpad (with palm rejection), Wi-Fi, Bluetooth, sound
 (speakers, headphone jack, external microphone), HDMI with sound, video
-playback and recording, a USB webcam, sleep and wake, charging, and windows
-you can move and resize.
+playback and recording, a USB webcam, sleep and wake, and charging.
 
 The files used to make it are at https://github.com/leow1089/snow-android
