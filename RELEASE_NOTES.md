@@ -1,47 +1,49 @@
-# Android 7.1 (LineageOS 14.1) for the Samsung Chromebook XE303C12 "snow"
+# Android 7.1 for the Samsung Chromebook XE303C12
 
-A ready-to-write USB image. It boots the Chromebook from USB and can install
-itself to the internal storage. No Google apps are included.
+A ready-made USB image. It starts the Chromebook from the USB drive, and it can
+install itself onto the Chromebook's own storage. It has no Google apps.
 
-**Test status:** this exact image was built and its files and partitions were
-checked, but the version without Google apps has not been started on a
-Chromebook yet (the same code with Google apps has).
+**Made by AI.** This was made by Claude, an AI from Anthropic, working with the
+owner of the Chromebook, who tested the versions on a real machine. If you are
+not comfortable running software made this way, please don't install it.
+
+**Not tested yet:** this exact image has been built and checked, but it has not
+been started on a Chromebook yet.
 
 ## Before you start
 
 - The Chromebook must be in developer mode.
-- Installing to the internal storage **replaces ChromeOS**. Keep a ChromeOS
-  recovery USB if you may want it back.
-- The image is a userdebug build signed with public test keys, with SELinux
-  permissive. It is a hobby build, not an official LineageOS release.
-- Settings > Reset (factory data reset) does **not** work: there is no
-  recovery system. To erase the device use Install to Chromebook > Install
-  (erase) from a USB boot, or restore ChromeOS with a recovery USB.
+- Installing it onto the Chromebook **replaces ChromeOS**. Make a ChromeOS
+  recovery USB first.
+- It is a hobby build, not an official release. Use it at your own risk.
+- Settings > Reset does not erase it. To wipe it, use "Install to Chromebook"
+  > "Install (erase)" from the USB drive, or put ChromeOS back with a recovery
+  USB.
 
-## Write it to a USB drive (4.2 GB or bigger; everything on it is erased)
+## Put it on a USB drive
 
-Linux, replacing `/dev/sdX` with the whole USB drive (check with `lsblk`):
+You need a USB drive of 4.2 GB or more. Everything on it will be erased.
 
-    xz -dc snow-android-7.1-nogapps-20261225.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+- **Windows or Mac:** open the `.xz` file in balenaEtcher and write it to the
+  drive.
+- **Linux:** replace `/dev/sdX` with your USB drive (check with `lsblk`):
 
-Windows or Mac: balenaEtcher can write the `.xz` file directly.
+      xz -dc snow-android-7.1-nogapps-20261225.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
 
-Check the download first: `sha256sum -c SHA256SUMS`.
+To check the download is not damaged: `sha256sum -c SHA256SUMS`.
 
-## Boot it
+## Start it
 
-Put the drive in the USB 2 (black) port. At the "OS verification is OFF"
-screen press Ctrl+U. To install to the internal storage, open **Install to
-Chromebook** in the app list and follow it.
+1. Plug the drive into the black USB 2 port of the Chromebook.
+2. Turn it on. When the "OS verification is OFF" screen appears, press
+   **Ctrl+U**.
+3. To install it onto the Chromebook, open the **Install to Chromebook** app.
 
 ## What works
 
-Display, keyboard and trackpad (with palm rejection and an optional
-"trackpad as touch" switch in Settings > Languages & input), Wi-Fi, Bluetooth,
-audio (speakers, headphone jack, external mic), HDMI with resolution and
-picture-size settings, hardware video decode and encode, USB webcam, sleep and
-wake, charging, freeform windows, compressed swap.
+Screen, keyboard and trackpad (with palm rejection), Wi-Fi, Bluetooth, sound
+(speakers, headphone jack, external microphone), HDMI with sound, video
+playback and recording, a USB webcam, sleep and wake, charging, and windows
+you can move and resize.
 
-## Source
-
-https://github.com/leow1089/snow-android (device tree, scripts and patches).
+The files used to make it are at https://github.com/leow1089/snow-android

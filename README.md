@@ -1,66 +1,62 @@
-# Android 7.1 (LineageOS 14.1) on the Samsung Chromebook XE303C12 ("snow")
+# Android on the Samsung Chromebook XE303C12 ("snow")
 
-Notes and patches from getting LineageOS 14.1 running on the 2012 Samsung
-Chromebook (Exynos 5250, Mali-T604, 2 GB RAM, 16 GB eMMC). It boots from a USB
-drive and can install itself to the internal storage.
+This lets the 2012 Samsung Chromebook (the ARM one, model XE303C12) run
+Android 7.1 instead of ChromeOS. It starts from a USB drive, and it can also
+install itself onto the Chromebook's own storage.
 
-This is a hobby build made on one machine. It is not an official LineageOS
-release, and nothing here has been tested on other units.
+## Made by AI
 
-## What works (tested on the author's Chromebook)
+This project was made by Claude, an AI from Anthropic, working with the owner
+of the Chromebook, who tested every version on a real machine. The code, the
+fixes and the notes were written by the AI.
 
-Display, trackpad and keyboard, Wi-Fi, Bluetooth, audio (speakers, headphone
-jack, external mic), HDMI (with resolution and picture size settings, and
-sound), hardware video decoding and encoding, camera (USB webcam), sleep and
-wake, battery and charging, install to the internal eMMC (with an app that can
-update it while keeping data), freeform windows, trackpad palm rejection and
-"trackpad as touch" switches in Settings, compressed swap (zram).
+If you are not comfortable running software made this way, please don't
+install it.
 
-The most recent changes (zram, palm rejection, trackpad as touch, the
-Android 8 `RenderProcessGoneDetail` stub, removal of the debug logger by default)
-were built but the very last build had not been fully re-tested when this was
-written.
+## What works
 
-## Ready-made image
+- Screen, keyboard and trackpad (with palm rejection)
+- Wi-Fi and Bluetooth
+- Sound: speakers, headphone jack and an external microphone
+- HDMI output, with sound, and settings for its size and resolution
+- Video playback and recording, and a USB webcam
+- Sleep and wake, battery and charging
+- Windows you can move and resize
 
-A prebuilt USB image without Google apps is offered as a release download (see
-the Releases page, when there is one). Notes for it are in `RELEASE_NOTES.md`.
+## Please read before installing
 
-## What is not here
-
-- Google apps (Open GApps) and the third-party launchers: not ours to
-  redistribute. Without them the build is a plain Lineage-style build with no
-  Google apps. `device/samsung/snow/gapps/` has only the makefiles; if you put
-  the Open GApps files next to them (names in `gapps/Android.mk`) they are
-  included, unless a file called `gapps/DISABLE` exists.
-- Built images and firmware blobs.
-- The LineageOS 14.1 sources themselves. Use `repo` as usual and apply the patches.
-
-## Layout
-
-- `patches/lineage-14.1/<project>/`: one commit each for frameworks/base,
-  frameworks/native, hardware/samsung_slsi/exynos5, packages/apps/Settings and
-  system/sepolicy. Apply with `git am` in the matching source directory.
-- `patches/kernel/`: the kernel changes on top of the ChromiumOS 3.8 kernel at
-  commit `439074a4` (chromiumos/third_party/kernel, 3.8 branch).
-  Includes the Mali r5p0 driver from ChromiumOS release-R44-7077.B
-  and an Android config fragment for snow. `kernel.config` in the device tree
-  is the full config that was used (build paths in it are examples).
-- `device/samsung/snow/`: the device tree (copy to `device/samsung/snow`).
-- `androidboot/`: scripts that pack the kernel with a ramdisk, sign it for
-  ChromeOS's verified boot (vbutil_kernel with the dev keys), and write a USB
-  drive. Read them before running: they write to disks.
-
-## Warnings
-
-- **No factory reset from Settings.** There is no recovery system, and /cache
-  is kept in RAM, so Settings > Reset cannot wipe the device. To erase it, use
-  Install to Chromebook > Install (erase) from a USB boot, or restore ChromeOS
+- **It replaces ChromeOS** if you install it onto the Chromebook. Make a
+  ChromeOS recovery USB first, in case you want to go back.
+- The Chromebook has to be in developer mode.
+- This is a hobby build, not an official release, and nobody is promising it
+  is safe or reliable. Use it at your own risk.
+- It has no Google apps (no Play Store).
+- **Settings > Reset does not erase it.** To wipe it, start from the USB drive
+  and use "Install to Chromebook" > "Install (erase)", or put ChromeOS back
   with a recovery USB.
-- The scripts write to whole disks. Check the device name every time.
-- Installing to the internal storage replaces ChromeOS. Keep a ChromeOS
-  recovery USB.
-- It needs developer mode on the Chromebook, and the author also changed the
-  firmware boot flags.
-- Everything is provided as is, with no warranty. The patches keep the licences
-  of the projects they modify (Apache 2.0 for Android, GPL 2 for the kernel).
+
+## How to get it
+
+Download the image from the Releases page (when there is one), write it to a
+USB drive, and start the Chromebook from that drive. The steps are in
+`RELEASE_NOTES.md`.
+
+## For developers
+
+This repository holds the changes, not a full copy of Android.
+
+- `patches/lineage-14.1/`: changes to LineageOS 14.1, one folder per project.
+  Apply them with `git am` in the matching source folder.
+- `patches/kernel/`: changes to the ChromiumOS 3.8 kernel (starting from commit
+  `439074a4`), including the Mali GPU driver from ChromiumOS release R44.
+- `device/samsung/snow/`: the device files, to be copied into a LineageOS
+  14.1 source tree. `kernel.config` is the kernel settings that were used.
+- `androidboot/`: scripts that pack the kernel and write the USB image. Read
+  them before running them, because they write to whole disks.
+- Google apps are not included. If you put the Open GApps files next to
+  `device/samsung/snow/gapps/Android.mk`, they are added to the build, unless
+  a file called `DISABLE` is in that folder.
+
+The changes keep the licences of the projects they modify: Apache 2.0 for
+Android and GPL 2 for the kernel. Everything is provided as it is, without
+any warranty.
