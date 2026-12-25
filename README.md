@@ -37,13 +37,16 @@ install it.
 
 ## How to get it
 
-Download the image from the Releases page (when there is one), write it to a
-USB drive, and start the Chromebook from that drive. The steps are in
+The ready-made, working Android image is on this repository's **Releases**
+page (right-hand side of the repository's front page). Download it, write it
+to a USB drive, and start the Chromebook from that drive. The steps are in
 `RELEASE_NOTES.md`.
 
 ## For developers
 
-This repository holds the changes, not a full copy of Android.
+You don't need this part to use the image. The files in this repository are
+the source changes, for people who want to build their own copy; the image
+itself is on the Releases page.
 
 - `patches/lineage-14.1/`: changes to LineageOS 14.1, one folder per project.
   Apply them with `git am` in the matching source folder.
