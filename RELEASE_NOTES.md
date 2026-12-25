@@ -14,6 +14,9 @@ Chromebook yet (the same code with Google apps has).
   recovery USB if you may want it back.
 - The image is a userdebug build signed with public test keys, with SELinux
   permissive. It is a hobby build, not an official LineageOS release.
+- Settings > Reset (factory data reset) does **not** work: there is no
+  recovery system. To erase the device use Install to Chromebook > Install
+  (erase) from a USB boot, or restore ChromeOS with a recovery USB.
 
 ## Write it to a USB drive (4.2 GB or bigger; everything on it is erased)
 

@@ -53,6 +53,10 @@ the Releases page, when there is one). Notes for it are in `RELEASE_NOTES.md`.
 
 ## Warnings
 
+- **No factory reset from Settings.** There is no recovery system, and /cache
+  is kept in RAM, so Settings > Reset cannot wipe the device. To erase it, use
+  Install to Chromebook > Install (erase) from a USB boot, or restore ChromeOS
+  with a recovery USB.
 - The scripts write to whole disks. Check the device name every time.
 - Installing to the internal storage replaces ChromeOS. Keep a ChromeOS
   recovery USB.
