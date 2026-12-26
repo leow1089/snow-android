@@ -7,8 +7,8 @@ install itself onto the Chromebook's own storage. It has no Google apps.
 owner of the Chromebook, who tested the versions on a real machine. If you are
 not comfortable running software made this way, please don't install it.
 
-**Not tested yet:** this exact image has been built and checked, but it has not
-been started on a Chromebook yet.
+**Tested:** this exact image was started and tried on the owner's Chromebook
+and worked well. It has not been tried on any other machine.
 
 ## Before you start
 
