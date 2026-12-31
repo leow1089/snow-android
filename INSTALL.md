@@ -14,8 +14,6 @@ risk.
 - The charger, plugged in the whole time.
 - A **USB drive of 4.2 GB or more** for the Android image. Everything on it
   will be erased.
-- A second USB drive or an SD card of **8 GB or more**, only if you want to be
-  able to put ChromeOS back later (step 1).
 - Another computer (Windows, Mac or Linux) to write the image.
 - The download: `snow-android-7.1-nogapps-20261225.img.xz` from the Releases
   page, and `SHA256SUMS` if you want to check it.
@@ -23,20 +21,12 @@ risk.
 ## Two ways to use it
 
 - **Just try it:** run Android from the USB drive. Nothing on the Chromebook
-  is changed. It is slower, because it runs from the USB drive. Do steps 1 to 5 and stop.
+  is changed. It is slower, because it runs from the USB drive. Do steps 1 to 4 and stop.
 - **Install it on the Chromebook:** Android goes on the Chromebook's own
-  storage and **ChromeOS is erased**. Do all the steps.
+  storage and **ChromeOS is erased**. Do all the steps. Read "Going back to
+  ChromeOS" first, so you know how to undo it.
 
-## Step 1. Make a way back to ChromeOS (do this first)
-
-Installing onto the Chromebook erases ChromeOS. To get it back you need a
-ChromeOS recovery drive. On another computer, open the **Chromebook Recovery
-Utility** (a Chrome browser extension from Google), pick the Samsung
-Chromebook XE303C12 (the model is "SNOW"), and let it write the 8 GB drive.
-Check that the tool still offers this model before you go on. If it doesn't, think twice about
-installing onto the Chromebook.
-
-## Step 2. Turn on developer mode on the Chromebook
+## Step 1. Turn on developer mode on the Chromebook
 
 This is needed to start anything that isn't ChromeOS. **It erases everything stored on
 the Chromebook**, so copy off your files first.
@@ -48,15 +38,15 @@ the Chromebook**, so copy off your files first.
 4. Wait. It starts up and shows "OS verification is OFF". Don't touch it. It
    takes several minutes the first time and then restarts.
 5. Set ChromeOS up quickly (you can skip signing in), because you only need it
-   for step 3.
+   for step 2.
 
 From now on, every start shows the "OS verification is OFF" screen. That is
 expected.
 
-## Step 3. Allow starting from USB (only if needed)
+## Step 2. Allow starting from USB (only if needed)
 
 Some Chromebooks beep and ignore the USB drive until this is switched on. You can
-do this now or come back to it if step 6 doesn't work.
+do this now or come back to it if step 4 doesn't work.
 
 1. In ChromeOS press **Ctrl+Alt+T** to open a terminal, type `shell` and press Enter.
 2. Type this and press Enter:
@@ -70,7 +60,7 @@ do this now or come back to it if step 6 doesn't work.
 I could not check this on a Chromebook with its original settings, so these two lines
 are the usual fix on this model rather than something I tested here.
 
-## Step 4. Write the image to the USB drive
+## Step 3. Write the image to the USB drive
 
 On the other computer. Plug in the USB drive (the one that will be erased) first.
 
@@ -89,7 +79,7 @@ drive, like `sdb`, not `sdb1`):
 
 Writing to the wrong drive erases it for good. Be sure.
 
-## Step 5. Start Android from the USB drive
+## Step 4. Start Android from the USB drive
 
 1. Turn the Chromebook off.
 2. Plug the USB drive into the **black USB 2 port**. Not the blue USB 3 port, which does
@@ -104,7 +94,7 @@ If you only wanted to try it, you can stop here. To go back to ChromeOS, turn of
 unplug the drive and turn it on again (and press Ctrl+D at the OS verification
 screen, or wait).
 
-## Step 6. Install it on the Chromebook (optional, erases ChromeOS)
+## Step 5. Install it on the Chromebook (optional, erases ChromeOS)
 
 Keep the charger plugged in and do not switch anything off while this runs.
 
@@ -122,23 +112,32 @@ Done. Later versions can be put on with the **Update** button in the same app
 (start from a USB drive with the newer image, then choose Update). It keeps
 your apps and files.
 
-## Going back to ChromeOS
+## Going back to ChromeOS (optional)
 
-1. Turn the Chromebook off and plug in the recovery drive from step 1.
+You can make a ChromeOS recovery drive at any time, even after installing
+Android, from any computer: open the **Chromebook Recovery Utility** (a Chrome
+browser extension from Google), pick the Samsung Chromebook XE303C12 (the
+model is "SNOW"), and let it write a drive of 8 GB or more. Check that it still
+offers this model.
+
+To go back to ChromeOS:
+
+1. Turn the Chromebook off and plug in the recovery drive.
 2. Hold **Esc** and **Refresh** and press **Power**.
 3. Follow the instructions on the screen. It puts ChromeOS back and erases Android.
 
 ## If something goes wrong
 
 - **Black screen or a loop after Ctrl+U:** wait five minutes first. Then try again with
-  the drive in the black USB 2 port, and try step 3.
-- **It beeps and starts ChromeOS:** do step 3 and try again. Make sure you pressed
+  the drive in the black USB 2 port, and try step 2.
+- **It beeps and starts ChromeOS:** do step 2 and try again. Make sure you pressed
   Ctrl+U at the "OS verification is OFF" screen, not Ctrl+D.
 - **The installer says something is wrong with the drive:** start Android from the USB
-  drive again (step 5) and run the install again. Don't switch off during it.
+  drive again (step 4) and run the install again. Don't switch off during it.
 - **Settings > Reset does nothing:** it can't erase this Android. See the
   README for how to wipe it.
-- **Nothing works at all:** use the recovery drive to go back to ChromeOS.
+- **Nothing works at all:** use a ChromeOS recovery drive to go back to ChromeOS
+  (see above).
 
 For problems that aren't covered here, open an issue on the GitHub page and say
 what you did and what you saw.
