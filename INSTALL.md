@@ -48,8 +48,8 @@ expected.
 (If you have already set the boot flags from the advanced section near the end,
 you can skip this step.)
 
-Some Chromebooks beep and ignore the USB drive until this is switched on. You can
-do this now or come back to it if step 4 doesn't work.
+Until this is switched on, the Chromebook may beep and ignore the USB drive.
+You can do this now, or come back to it if step 4 doesn't work.
 
 1. In ChromeOS press **Ctrl+Alt+T** to open a terminal, type `shell` and press Enter.
 2. Type this and press Enter:
@@ -60,8 +60,8 @@ do this now or come back to it if step 4 doesn't work.
 
        sudo crossystem dev_boot_signed_only=0
 
-I could not check this on a Chromebook with its original settings, so these two lines
-are the usual fix on this model rather than something I tested here.
+I could not check this on a Chromebook with its original boot settings, so
+treat these two lines as the standard fix, not something I tested here.
 
 ## Step 3. Write the image to the USB drive
 
@@ -135,9 +135,9 @@ Things to know before you do:
 - It writes to the Chromebook's firmware. The script refuses to run unless the
   firmware's **write protection is switched off**. On this model that means
   opening the laptop. Look up how for your model first.
-- A wrong value can leave a Chromebook that won't start properly. On some
-  models, people reported that 0x11 gave a "Chrome OS is missing or damaged"
-  screen, which they could still recover from with a recovery drive.
+- A wrong value can leave the Chromebook unable to start properly. A forum
+  user reported that 0x11 gave a "Chrome OS is missing or damaged" screen on a
+  different Chromebook model.
 - To put the flags back to normal: `sudo /usr/share/vboot/bin/set_gbb_flags.sh 0x0`
 - This was written from Google's script and forum reports. The guide's author
   did not try it on a Chromebook with its original settings.
