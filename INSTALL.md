@@ -60,9 +60,6 @@ You can do this now, or come back to it if step 4 doesn't work.
 
        sudo crossystem dev_boot_signed_only=0
 
-I could not check this on a Chromebook with its original boot settings, so
-treat these two lines as the standard fix, not something I tested here.
-
 ## Step 3. Write the image to the USB drive
 
 On the other computer. Plug in the USB drive (the one that will be erased) first.
