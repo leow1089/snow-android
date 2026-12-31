@@ -37,8 +37,8 @@ the Chromebook**, so copy off your files first.
 3. Press **Ctrl+D**, then **Enter** to confirm.
 4. Wait. It starts up and shows "OS verification is OFF". Don't touch it. It
    takes several minutes the first time and then restarts.
-5. Set ChromeOS up quickly (you can skip signing in), because you only need it
-   for step 2.
+5. Set ChromeOS up quickly (sign in, or use guest mode), because you only
+   need it for step 2.
 
 From now on, every start shows the "OS verification is OFF" screen. That is
 expected.
@@ -82,11 +82,11 @@ Writing to the wrong drive erases it for good. Be sure.
 ## Step 4. Start Android from the USB drive
 
 1. Turn the Chromebook off.
-2. Plug the USB drive into the **black USB 2 port**. Not the blue USB 3 port, which does
-   not start Android.
+2. Plug the USB drive into the **black USB 2 port**. Starting from USB only
+   looks for bootable drives on the USB 2 port.
 3. Turn it on. When the "OS verification is OFF" screen shows, press **Ctrl+U**.
 4. You see the boot picture, then Android. The first start is slow, so give it a few minutes.
-5. Follow the on-screen set-up. You can skip signing in. Connect to Wi-Fi.
+5. Follow the on-screen set-up and connect to Wi-Fi.
 
 If it goes back to ChromeOS or beeps, see "If something goes wrong" below.
 
