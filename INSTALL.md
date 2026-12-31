@@ -130,8 +130,9 @@ To set them, in the ChromeOS shell (as in step 2):
 Things to know before you do:
 
 - It writes to the Chromebook's firmware. The script refuses to run unless the
-  firmware's **write protection is switched off**. On this model that means
-  opening the laptop. Look up how for your model first.
+  firmware's **write protection is switched off**. On this Chromebook that
+  means opening the laptop and removing the write-protect screw on the
+  motherboard.
 - A wrong value can leave the Chromebook unable to start properly. A forum
   user reported that 0x11 gave a "Chrome OS is missing or damaged" screen on a
   different Chromebook model.
