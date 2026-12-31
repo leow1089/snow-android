@@ -45,6 +45,9 @@ expected.
 
 ## Step 2. Allow starting from USB (only if needed)
 
+(If you have already set the boot flags from the advanced section near the end,
+you can skip this step.)
+
 Some Chromebooks beep and ignore the USB drive until this is switched on. You can
 do this now or come back to it if step 4 doesn't work.
 
@@ -111,6 +114,33 @@ Keep the charger plugged in and do not switch anything off while this runs.
 Done. Later versions can be put on with the **Update** button in the same app
 (start from a USB drive with the newer image, then choose Update). It keeps
 your apps and files.
+
+## Advanced and optional: set the Chromebook's boot flags
+
+You do not need this. It only makes starting quicker, and it is the riskiest
+thing in this guide, so skip it if you are unsure.
+
+The Chromebook's firmware has a set of "GBB flags". Two of them help here:
+`0x1` makes the "OS verification is OFF" screen wait only a second or two
+instead of 30, and `0x10` always allows starting from USB (so you don't need
+`crossystem dev_boot_usb=1` from step 2). Together they make `0x11`, which is
+the value Google's own script suggests.
+
+To set them, in the ChromeOS shell (as in step 2):
+
+    sudo /usr/share/vboot/bin/set_gbb_flags.sh 0x11
+
+Things to know before you do:
+
+- It writes to the Chromebook's firmware. The script refuses to run unless the
+  firmware's **write protection is switched off**. On this model that means
+  opening the laptop. Look up how for your model first.
+- A wrong value can leave a Chromebook that won't start properly. On some
+  models, people reported that 0x11 gave a "Chrome OS is missing or damaged"
+  screen, which they could still recover from with a recovery drive.
+- To put the flags back to normal: `sudo /usr/share/vboot/bin/set_gbb_flags.sh 0x0`
+- This was written from Google's script and forum reports. The guide's author
+  did not try it on a Chromebook with its original settings.
 
 ## Going back to ChromeOS (optional)
 
