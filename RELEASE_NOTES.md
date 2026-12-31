@@ -20,6 +20,11 @@ and worked well. It has not been tried on any other machine.
   > "Install (erase)" from the USB drive, or put ChromeOS back with a recovery
   USB.
 
+**New to this? Follow the full step-by-step guide:
+https://github.com/leow1089/snow-android/blob/main/INSTALL.md**
+
+The short version is below.
+
 ## Put it on a USB drive
 
 You need a USB drive of 4.2 GB or more. Everything on it will be erased.

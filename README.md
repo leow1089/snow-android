@@ -38,8 +38,8 @@ install it.
 
 The ready-made, working Android image is on this repository's **Releases**
 page (right-hand side of the repository's front page). Download it, write it
-to a USB drive, and start the Chromebook from that drive. The steps are in
-`RELEASE_NOTES.md`.
+to a USB drive, and start the Chromebook from that drive. The step-by-step
+guide is in **[INSTALL.md](INSTALL.md)**.
 
 ## For developers
 
